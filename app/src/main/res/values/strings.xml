@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">超市仓管</string>
+    <string name="nav_dashboard">总览</string>
+    <string name="nav_inventory">库存</string>
+    <string name="nav_zones_suppliers">仓供</string>
+    <string name="action_inbound">快速入库</string>
+    <string name="action_stocktake">修改数量</string>
+    <string name="action_add_product">新增商品</string>
+    <string name="action_add_supplier">新增供应商</string>
+    <string name="action_load_demo">载入超市演示数据</string>
+    <string name="empty_inventory_title">仓库台账暂无商品</string>
+    <string name="empty_inventory_desc">点击下方新增商品开始录入库存，或一键载入超市示例数据体验完整仓储流程。</string>
+    <string name="empty_suppliers_title">暂无供应商档案</string>
+    <string name="empty_suppliers_desc">录入常驻供货商的联系方式与配送周期，方便快速采购补货。</string>
+    <string name="cd_hero_banner">超市仓库总览插画</string>
+    <string name="cd_empty_warehouse">空货架插画</string>
+    <string name="cd_search">搜索商品</string>
+    <string name="cd_clear_search">清除搜索</string>
+    <string name="cd_back">返回</string>
+    <string name="cd_edit">编辑</string>
+    <string name="cd_delete">删除</string>
+</resources>

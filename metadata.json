@@ -1,0 +1,6 @@
+{
+  "name": "超市仓管",
+  "description": "超市仓库管理系统，支持商品库存台账、快速出入库流水、货位分区管理、临期与低库存预警以及供应商档案云端同步。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
