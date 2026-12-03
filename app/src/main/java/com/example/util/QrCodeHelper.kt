@@ -57,7 +57,7 @@ object QrCodeHelper {
      * The items inside the crate live in the database and can be edited anytime after scanning!
      */
     fun buildDynamicCrateQrPayload(crateCode: String): String {
-        val encCode = URLEncoder.encode(crateCode.trim().uppercase(), "UTF-8")
+        val encCode = URLEncoder.encode(crateCode.trim(), "UTF-8")
         return "${QR_CRATE_PREFIX}code=$encCode"
     }
 
@@ -73,9 +73,6 @@ object QrCodeHelper {
             append("&sku=").append(enc(product.sku))
             append("&bc=").append(enc(product.barcode))
             append("&name=").append(enc(product.name))
-            append("&spec=").append(enc(product.spec))
-            append("&zone=").append(enc(product.zone.title))
-            append("&bin=").append(enc(product.binLocation))
             append("&unit=").append(enc(product.unit))
         }
     }
@@ -84,7 +81,7 @@ object QrCodeHelper {
         val trimmed = rawValue.trim()
         if (trimmed.startsWith(QR_CRATE_PREFIX, ignoreCase = true)) {
             val params = parseQueryParams(trimmed.substringAfter("?", ""))
-            val code = params["code"].orEmpty().trim().uppercase()
+            val code = params["code"].orEmpty().trim()
             if (code.isNotBlank()) {
                 return ScannedCodeResult.DynamicCrateQr(crateCode = code, rawValue = trimmed)
             }
@@ -148,7 +145,7 @@ object QrCodeHelper {
 
     fun renderStickerBitmap(product: ProductEntity): Bitmap {
         val width = 760
-        val height = 1020
+        val height = 920
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -165,30 +162,18 @@ object QrCodeHelper {
             color = Color.parseColor("#0D5C54")
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(RectF(18f, 18f, width - 18f, 138f), 28f, 28f, headerPaint)
-        canvas.drawRect(18f, 98f, width - 18f, 138f, headerPaint)
+        canvas.drawRoundRect(RectF(18f, 18f, width - 18f, 132f), 28f, 28f, headerPaint)
+        canvas.drawRect(18f, 92f, width - 18f, 132f, headerPaint)
 
         val headerTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 36f
+            textSize = 44f
+            textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("超市仓管 · 单品货箱二维码", 48f, 88f, headerTitlePaint)
+        canvas.drawText("商品二维码", width / 2f, 92f, headerTitlePaint)
 
-        val binBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F59E0B")
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(width - 210f, 46f, width - 44f, 110f), 16f, 16f, binBadgePaint)
-        val binBadgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#18201E")
-            textSize = 30f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        canvas.drawText(product.binLocation.ifBlank { "待分配" }, width - 127f, 89f, binBadgeTextPaint)
-
-        val qrSize = 440
+        val qrSize = 480
         val qrPayload = buildCrateQrPayload(product)
         val qrBitmap = generateQrBitmap(qrPayload, qrSize)
         if (qrBitmap != null) {
@@ -200,36 +185,24 @@ object QrCodeHelper {
             color = Color.parseColor("#D5CFC3")
             strokeWidth = 2f
         }
-        canvas.drawLine(48f, 646f, width - 48f, 646f, dividerPaint)
+        canvas.drawLine(48f, 686f, width - 48f, 686f, dividerPaint)
 
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#18201E")
-            textSize = 40f
+            textSize = 48f
+            textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val titleText = if (product.name.length > 16) product.name.take(16) + "…" else product.name
-        canvas.drawText(titleText, 48f, 706f, namePaint)
-
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#525E5A")
-            textSize = 28f
-        }
-        canvas.drawText("规格：${product.spec.ifBlank { "标准件" }}   单位：${product.unit}", 48f, 756f, subPaint)
-        canvas.drawText("库区：${product.zone.title}   货位：${product.binLocation}", 48f, 804f, subPaint)
-
-        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0D5C54")
-            textSize = 27f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        canvas.drawText("SKU: ${product.sku}", 48f, 862f, monoPaint)
-        canvas.drawText("BARCODE: ${product.barcode.ifBlank { "无条码" }}", 48f, 904f, monoPaint)
+        val titleText = if (product.name.length > 14) product.name.take(14) + "…" else product.name
+        canvas.drawText(titleText, width / 2f, 768f, namePaint)
 
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#6B7280")
-            textSize = 24f
+            textSize = 28f
+            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("进仓扫码即确认在仓，随时可编辑信息无需重打", 48f, 962f, footerPaint)
+        val qtyHint = if (product.quantity > 0) "当前 ${product.quantity}${product.unit} · 扫码可随时编辑" else "扫码确认在仓或编辑商品"
+        canvas.drawText(qtyHint, width / 2f, 848f, footerPaint)
 
         return bitmap
     }
@@ -237,96 +210,69 @@ object QrCodeHelper {
     fun renderDynamicCrateStickerBitmap(crateWithItems: CrateWithItems): Bitmap {
         val crate = crateWithItems.crate
         val width = 760
-        val height = 1020
+        val height = 920
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         canvas.drawColor(Color.WHITE)
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B45309")
+            color = Color.parseColor("#0D5C54")
             style = Paint.Style.STROKE
             strokeWidth = 6f
         }
         canvas.drawRoundRect(RectF(18f, 18f, width - 18f, height - 18f), 28f, 28f, borderPaint)
 
+        // Huge clear box number banner: e.g. "6号箱"
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B45309")
+            color = Color.parseColor("#0D5C54")
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(RectF(18f, 18f, width - 18f, 138f), 28f, 28f, headerPaint)
-        canvas.drawRect(18f, 98f, width - 18f, 138f, headerPaint)
+        canvas.drawRoundRect(RectF(18f, 18f, width - 18f, 160f), 28f, 28f, headerPaint)
+        canvas.drawRect(18f, 116f, width - 18f, 160f, headerPaint)
 
-        val headerTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val boxNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 36f
+            textSize = 72f
+            textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("动态混装箱码 · 可反复编辑", 48f, 88f, headerTitlePaint)
+        canvas.drawText(crate.code, width / 2f, 114f, boxNumPaint)
 
-        val codeBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FEF3C7")
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(width - 230f, 46f, width - 44f, 110f), 16f, 16f, codeBadgePaint)
-        val codeBadgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#92400E")
-            textSize = 30f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        canvas.drawText(crate.code, width - 137f, 89f, codeBadgeTextPaint)
-
-        val qrSize = 440
+        val qrSize = 500
         val qrPayload = buildDynamicCrateQrPayload(crate.code)
         val qrBitmap = generateQrBitmap(qrPayload, qrSize)
         if (qrBitmap != null) {
             val left = (width - qrSize) / 2f
-            canvas.drawBitmap(qrBitmap, left, 174f, null)
+            canvas.drawBitmap(qrBitmap, left, 198f, null)
         }
 
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E5D5C0")
+            color = Color.parseColor("#D5CFC3")
             strokeWidth = 2f
         }
-        canvas.drawLine(48f, 646f, width - 48f, 646f, dividerPaint)
+        canvas.drawLine(48f, 730f, width - 48f, 730f, dividerPaint)
 
-        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#18201E")
-            textSize = 40f
+            textSize = 44f
+            textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val titleText = if (crate.title.length > 16) crate.title.take(16) + "…" else crate.title
-        canvas.drawText(titleText, 48f, 706f, namePaint)
-
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#525E5A")
-            textSize = 27f
-        }
-        canvas.drawText("库区：${crate.zone.title}   货位：${crate.binLocation.ifBlank { "待定" }}", 48f, 756f, subPaint)
-
-        val itemSummary = if (crateWithItems.items.isEmpty()) {
-            "当前为空箱（扫码即可随时录入多种商品）"
-        } else {
-            val preview = crateWithItems.items.take(2).joinToString("、") { "${it.itemName}×${it.quantity}" }
-            val extra = if (crateWithItems.items.size > 2) " 等${crateWithItems.items.size}种" else ""
-            val full = "箱内：$preview$extra"
-            if (full.length > 26) full.take(26) + "…" else full
-        }
-        canvas.drawText(itemSummary, 48f, 804f, subPaint)
-
-        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B45309")
-            textSize = 28f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        canvas.drawText("CRATE ID: ${crate.code}", 48f, 864f, monoPaint)
+        val bottomTitle = if (crate.title.isNotBlank() && crate.title != crate.code) crate.title else crate.code
+        canvas.drawText(
+            if (bottomTitle.length > 14) bottomTitle.take(14) + "…" else bottomTitle,
+            width / 2f,
+            804f,
+            labelPaint
+        )
 
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#6B7280")
-            textSize = 24f
+            textSize = 28f
+            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("活码贴纸永久复用：箱子换货或增删商品直接扫码编辑", 48f, 956f, footerPaint)
+        canvas.drawText("扫码查看 / 随时编辑箱内商品", width / 2f, 868f, footerPaint)
 
         return bitmap
     }
@@ -335,7 +281,7 @@ object QrCodeHelper {
         saveBitmapToGallery(
             context = context,
             bitmap = renderStickerBitmap(product),
-            fileName = "WMS_${product.sku}_${System.currentTimeMillis()}.png",
+            fileName = "WMS_ITEM_${product.id}_${System.currentTimeMillis()}.png",
             fallbackShare = { shareStickerImage(context, product) }
         )
 
@@ -343,7 +289,7 @@ object QrCodeHelper {
         saveBitmapToGallery(
             context = context,
             bitmap = renderDynamicCrateStickerBitmap(crateWithItems),
-            fileName = "WMS_CRATE_${crateWithItems.crate.code}_${System.currentTimeMillis()}.png",
+            fileName = "WMS_BOX_${crateWithItems.crate.id}_${System.currentTimeMillis()}.png",
             fallbackShare = { shareDynamicCrateStickerImage(context, crateWithItems) }
         )
 
@@ -370,7 +316,7 @@ object QrCodeHelper {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                "货箱二维码标签已保存到相册（SupermarketWMS）"
+                "二维码标签已保存到相册（SupermarketWMS）"
             } else {
                 fallbackShare().getOrThrow()
                 "已生成标签图片，请选择打印或保存应用"
@@ -382,18 +328,18 @@ object QrCodeHelper {
         shareBitmap(
             context = context,
             bitmap = renderStickerBitmap(product),
-            safeName = "label_${product.sku.replace(Regex("[^A-Za-z0-9_-]"), "_")}.png",
-            subject = "货箱二维码标签 - ${product.name}",
-            text = "【超市仓管】${product.name}（${product.sku}）货位：${product.binLocation}"
+            safeName = "label_item_${product.id}.png",
+            subject = "商品二维码 - ${product.name}",
+            text = "【超市仓管】${product.name} 二维码标签"
         )
 
     fun shareDynamicCrateStickerImage(context: Context, crateWithItems: CrateWithItems): Result<Unit> =
         shareBitmap(
             context = context,
             bitmap = renderDynamicCrateStickerBitmap(crateWithItems),
-            safeName = "crate_${crateWithItems.crate.code.replace(Regex("[^A-Za-z0-9_-]"), "_")}.png",
-            subject = "动态混装箱码 - ${crateWithItems.crate.code}",
-            text = "【超市仓管】动态混装货箱 ${crateWithItems.crate.code}（${crateWithItems.crate.title}），扫码可随时编辑箱内商品"
+            safeName = "label_box_${crateWithItems.crate.id}.png",
+            subject = "${crateWithItems.crate.code} 二维码",
+            text = "【超市仓管】${crateWithItems.crate.code} 活码贴纸，扫码可随时编辑箱内商品"
         )
 
     private fun shareBitmap(
@@ -421,7 +367,7 @@ object QrCodeHelper {
                 putExtra(Intent.EXTRA_TEXT, text)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(intent, "分享或打印货箱二维码标签").apply {
+            val chooser = Intent.createChooser(intent, "分享或打印二维码标签").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

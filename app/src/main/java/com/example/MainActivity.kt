@@ -19,11 +19,11 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Warehouse
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Warehouse
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -61,12 +61,11 @@ import com.example.ui.components.ProductDetailSheet
 import com.example.ui.components.ProductEditorSheet
 import com.example.ui.components.QrLabelSheet
 import com.example.ui.components.StockMovementSheet
-import com.example.ui.components.SupplierEditorSheet
 import com.example.ui.screens.CratesScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.InventoryScreen
 import com.example.ui.screens.ScannerScreen
-import com.example.ui.screens.ZonesAndSuppliersScreen
+import com.example.ui.screens.Warehouse3DScreen
 import com.example.ui.theme.SupermarketWmsTheme
 
 class MainActivity : ComponentActivity() {
@@ -87,19 +86,20 @@ fun SupermarketWmsApp(
     viewModel: WarehouseViewModel = viewModel()
 ) {
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val allWarehouses by viewModel.allWarehouses.collectAsStateWithLifecycle()
+    val activeWarehouseId by viewModel.activeWarehouseId.collectAsStateWithLifecycle()
+    val selected3DCrateId by viewModel.selected3DCrateId.collectAsStateWithLifecycle()
     val isScannerOpen by viewModel.isScannerOpen.collectAsStateWithLifecycle()
     val scanMode by viewModel.scanMode.collectAsStateWithLifecycle()
     val scanOutcome by viewModel.scanOutcome.collectAsStateWithLifecycle()
 
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
     val filteredProducts by viewModel.filteredProducts.collectAsStateWithLifecycle()
-    val allSuppliers by viewModel.allSuppliers.collectAsStateWithLifecycle()
     val allCrates by viewModel.allCrates.collectAsStateWithLifecycle()
     val stats by viewModel.dashboardStats.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val inventoryFilter by viewModel.inventoryFilter.collectAsStateWithLifecycle()
-    val selectedZone by viewModel.selectedZoneFilter.collectAsStateWithLifecycle()
     val inventorySort by viewModel.inventorySort.collectAsStateWithLifecycle()
 
     val editingProduct by viewModel.editingProduct.collectAsStateWithLifecycle()
@@ -114,8 +114,6 @@ fun SupermarketWmsApp(
     val a4PrintPreselectedCrate by viewModel.a4PrintPreselectedCrate.collectAsStateWithLifecycle()
     val a4PrintStartWithCrates by viewModel.a4PrintStartWithCrates.collectAsStateWithLifecycle()
     val stockActionRequest by viewModel.stockActionRequest.collectAsStateWithLifecycle()
-    val editingSupplier by viewModel.editingSupplier.collectAsStateWithLifecycle()
-    val isAddSupplierOpen by viewModel.isAddSupplierOpen.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -132,8 +130,8 @@ fun SupermarketWmsApp(
     if (isScannerOpen) {
         ScannerScreen(
             scanMode = scanMode,
-            verifiedCount = stats.verifiedSkuCount,
-            totalCount = stats.totalSkuCount,
+            verifiedCount = stats.verifiedSkuCount + stats.verifiedCrateCount,
+            totalCount = stats.totalSkuCount + stats.totalCrateCount,
             scanOutcome = scanOutcome,
             onModeChange = viewModel::setScanMode,
             onCodeScanned = viewModel::handleScannedCode,
@@ -187,9 +185,9 @@ fun SupermarketWmsApp(
                             Text(
                                 text = when (selectedTab) {
                                     AppTab.DASHBOARD -> stringResource(R.string.app_name)
-                                    AppTab.INVENTORY -> "商品库存台账"
-                                    AppTab.CRATES -> "动态混装货箱"
-                                    AppTab.ZONES_SUPPLIERS -> "库区与供应商"
+                                    AppTab.WAREHOUSE_3D -> "3D 仓库视图"
+                                    AppTab.CRATES -> "货箱管理"
+                                    AppTab.INVENTORY -> "商品列表"
                                 },
                                 fontWeight = FontWeight.Bold
                             )
@@ -201,7 +199,7 @@ fun SupermarketWmsApp(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Print,
-                                    contentDescription = "A4 批量打印标签",
+                                    contentDescription = "A4 批量打印二维码",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -211,17 +209,23 @@ fun SupermarketWmsApp(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.QrCodeScanner,
-                                    contentDescription = "进仓扫码盘点",
+                                    contentDescription = "扫码",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                             IconButton(
-                                onClick = { viewModel.openAddProduct() },
-                                modifier = Modifier.testTag("topbar_add_product_button")
+                                onClick = {
+                                    if (selectedTab == AppTab.CRATES || selectedTab == AppTab.WAREHOUSE_3D) {
+                                        viewModel.openCreateCrate()
+                                    } else {
+                                        viewModel.openAddProduct()
+                                    }
+                                },
+                                modifier = Modifier.testTag("topbar_add_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Add,
-                                    contentDescription = stringResource(R.string.action_add_product),
+                                    contentDescription = if (selectedTab == AppTab.CRATES || selectedTab == AppTab.WAREHOUSE_3D) "新建货箱" else "新增商品",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -247,7 +251,7 @@ fun SupermarketWmsApp(
                             ExtendedFloatingActionButton(
                                 onClick = { viewModel.openScanner(ScanMode.CHECK_IN) },
                                 icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-                                text = { Text("进仓扫箱码") },
+                                text = { Text("扫箱码") },
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.testTag("fab_scanner")
@@ -257,13 +261,13 @@ fun SupermarketWmsApp(
                             ExtendedFloatingActionButton(
                                 onClick = { viewModel.openCreateCrate() },
                                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                                text = { Text("新建混装箱") },
+                                text = { Text("新建货箱") },
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.testTag("fab_add_crate")
                             )
                         }
-                        else -> Unit
+                        AppTab.WAREHOUSE_3D -> Unit
                     }
                 },
                 bottomBar = {
@@ -302,44 +306,44 @@ fun SupermarketWmsApp(
                         when (selectedTab) {
                             AppTab.DASHBOARD -> DashboardScreen(
                                 stats = stats,
-                                crateCount = allCrates.size,
+                                crates = allCrates,
+                                warehouses = allWarehouses,
                                 onOpenScanner = viewModel::openScanner,
                                 onStartNewVerificationRound = viewModel::startNewVerificationRoundAndScan,
-                                onOpenAddProduct = { viewModel.openAddProduct() },
-                                onOpenCrates = { viewModel.selectTab(AppTab.CRATES) },
+                                onOpenCreateCrate = { viewModel.openCreateCrate() },
+                                onEditCrate = viewModel::openEditCrate,
+                                onDeleteCrate = viewModel::deleteCrate,
+                                onOpenCrateQr = viewModel::openCrateQrLabel,
+                                onLocateIn3D = { crateId -> viewModel.jumpTo3DWarehouse(crateId) },
                                 onOpenA4Print = { viewModel.openA4PrintSheet() },
-                                onOpenStockAction = { type -> viewModel.openStockAction(type) },
-                                onJumpToInventory = viewModel::jumpToInventory,
                                 onSeedDemoData = viewModel::seedDemoData
                             )
 
-                            AppTab.INVENTORY -> InventoryScreen(
-                                products = filteredProducts,
-                                totalProductsCount = allProducts.size,
-                                unverifiedCount = stats.unverifiedSkuCount,
-                                searchQuery = searchQuery,
-                                selectedFilter = inventoryFilter,
-                                selectedZone = selectedZone,
-                                selectedSort = inventorySort,
-                                onSearchChange = viewModel::updateSearchQuery,
-                                onFilterChange = viewModel::updateInventoryFilter,
-                                onZoneChange = viewModel::updateZoneFilter,
-                                onSortChange = viewModel::updateInventorySort,
-                                onOpenScanner = viewModel::openScanner,
-                                onOpenAddProduct = { viewModel.openAddProduct() },
-                                onSeedDemoData = viewModel::seedDemoData,
-                                onProductClick = { prod -> viewModel.openProductDetail(prod.id) },
-                                onQuickStockAction = { type, prod -> viewModel.openStockAction(type, prod) },
-                                onToggleVerified = viewModel::toggleProductVerified,
-                                onClearUnverified = viewModel::clearAllUnverifiedProducts,
-                                onOpenQrLabel = viewModel::openQrLabel
+                            AppTab.WAREHOUSE_3D -> Warehouse3DScreen(
+                                warehouses = allWarehouses,
+                                activeWarehouseId = activeWarehouseId,
+                                crates = allCrates,
+                                selectedCrateId = selected3DCrateId,
+                                onSelectWarehouse = viewModel::selectActiveWarehouse,
+                                onSaveWarehouseLayout = viewModel::saveWarehouseLayout,
+                                onDeleteWarehouse = viewModel::deleteWarehouse,
+                                onSelectCrate = viewModel::select3DCrate,
+                                onMoveCratePosition = viewModel::moveCratePosition,
+                                onSwapCratePositions = viewModel::swapCratePositions,
+                                onMoveCrateToWarehouse = viewModel::moveCrateToWarehouse,
+                                onCreateCrate = { viewModel.openCreateCrate() },
+                                onEditCrate = viewModel::openEditCrate,
+                                onOpenCrateQr = viewModel::openCrateQrLabel,
+                                onSeedDemoData = viewModel::seedDemoData
                             )
 
                             AppTab.CRATES -> CratesScreen(
                                 crates = allCrates,
+                                warehouses = allWarehouses,
                                 onCreateCrate = { viewModel.openCreateCrate() },
                                 onCreateBlankCrates = viewModel::createBlankReusableCrates,
                                 onEditCrate = viewModel::openEditCrate,
+                                onDeleteCrate = viewModel::deleteCrate,
                                 onOpenCrateQr = viewModel::openCrateQrLabel,
                                 onToggleCrateVerified = viewModel::toggleCrateVerified,
                                 onOpenA4PrintCrates = {
@@ -348,14 +352,25 @@ fun SupermarketWmsApp(
                                 onOpenScanner = { viewModel.openScanner(ScanMode.CHECK_IN) }
                             )
 
-                            AppTab.ZONES_SUPPLIERS -> ZonesAndSuppliersScreen(
-                                zoneMetrics = stats.zoneMetrics,
-                                suppliers = allSuppliers,
-                                products = allProducts,
-                                onZoneClick = { zone -> viewModel.jumpToInventory(zone = zone) },
-                                onAddSupplier = viewModel::openAddSupplier,
-                                onEditSupplier = viewModel::openEditSupplier,
-                                onDeleteSupplier = viewModel::deleteSupplier
+                            AppTab.INVENTORY -> InventoryScreen(
+                                products = filteredProducts,
+                                totalProductsCount = allProducts.size,
+                                unverifiedCount = stats.unverifiedSkuCount,
+                                searchQuery = searchQuery,
+                                selectedFilter = inventoryFilter,
+                                selectedSort = inventorySort,
+                                onSearchChange = viewModel::updateSearchQuery,
+                                onFilterChange = viewModel::updateInventoryFilter,
+                                onSortChange = viewModel::updateInventorySort,
+                                onOpenScanner = viewModel::openScanner,
+                                onOpenAddProduct = { viewModel.openAddProduct() },
+                                onSeedDemoData = viewModel::seedDemoData,
+                                onProductClick = { prod -> viewModel.openProductDetail(prod.id) },
+                                onEditProduct = viewModel::openEditProduct,
+                                onQuickStockAction = { type, prod -> viewModel.openStockAction(type, prod) },
+                                onToggleVerified = viewModel::toggleProductVerified,
+                                onClearUnverified = viewModel::clearAllUnverifiedProducts,
+                                onOpenQrLabel = viewModel::openQrLabel
                             )
                         }
                     }
@@ -369,7 +384,7 @@ fun SupermarketWmsApp(
         ProductEditorSheet(
             existingProduct = editingProduct,
             prefill = addProductPrefill,
-            suppliers = allSuppliers,
+            suppliers = emptyList(),
             onScanBarcodeRequested = {
                 viewModel.dismissProductEditor()
                 viewModel.openScanner(ScanMode.REGISTER_INBOUND)
@@ -418,6 +433,8 @@ fun SupermarketWmsApp(
             existingCrate = editingCrate,
             prefillCode = addCratePrefillCode,
             catalogProducts = allProducts,
+            warehouses = allWarehouses,
+            defaultWarehouseId = activeWarehouseId,
             onDismiss = viewModel::dismissCrateEditor,
             onSave = viewModel::saveCrate,
             onDelete = viewModel::deleteCrate
@@ -468,19 +485,11 @@ fun SupermarketWmsApp(
             }
         )
     }
-
-    if (isAddSupplierOpen) {
-        SupplierEditorSheet(
-            existingSupplier = editingSupplier,
-            onDismiss = viewModel::dismissSupplierEditor,
-            onSave = viewModel::saveSupplier
-        )
-    }
 }
 
 private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.DASHBOARD -> if (selected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
-    AppTab.INVENTORY -> if (selected) Icons.Filled.Inventory2 else Icons.Outlined.Inventory2
+    AppTab.WAREHOUSE_3D -> if (selected) Icons.Filled.ViewInAr else Icons.Outlined.ViewInAr
     AppTab.CRATES -> if (selected) Icons.Filled.AllInbox else Icons.Outlined.AllInbox
-    AppTab.ZONES_SUPPLIERS -> if (selected) Icons.Filled.Warehouse else Icons.Outlined.Warehouse
+    AppTab.INVENTORY -> if (selected) Icons.Filled.Inventory2 else Icons.Outlined.Inventory2
 }

@@ -12,10 +12,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProductEntity::class,
         StockMovementEntity::class,
         SupplierEntity::class,
+        WarehouseEntity::class,
         CrateEntity::class,
         CrateItemEntity::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class WarehouseDatabase : RoomDatabase() {
@@ -76,6 +77,40 @@ abstract class WarehouseDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE crates ADD COLUMN posX INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE crates ADD COLUMN posY INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE crates ADD COLUMN posZ INTEGER NOT NULL DEFAULT -1")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `warehouses` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `cols` INTEGER NOT NULL,
+                        `rows` INTEGER NOT NULL,
+                        `maxLayers` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                val now = System.currentTimeMillis()
+                db.execSQL(
+                    "INSERT INTO warehouses (id, name, cols, rows, maxLayers, sortOrder, updatedAtMillis) VALUES (1, '1号仓库', 6, 5, 4, 0, $now)"
+                )
+                db.execSQL(
+                    "INSERT INTO warehouses (id, name, cols, rows, maxLayers, sortOrder, updatedAtMillis) VALUES (2, '2号仓库', 5, 4, 4, 1, $now)"
+                )
+                db.execSQL("ALTER TABLE crates ADD COLUMN warehouseId INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): WarehouseDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -83,7 +118,7 @@ abstract class WarehouseDatabase : RoomDatabase() {
                     WarehouseDatabase::class.java,
                     "supermarket_wms.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

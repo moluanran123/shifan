@@ -111,16 +111,17 @@ fun StockMovementSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     products.forEach { prod ->
+                        val countLabel = if (prod.quantity > 0) " (${prod.quantity}${prod.unit})" else ""
                         FilterChip(
                             selected = selectedProduct?.id == prod.id,
                             onClick = {
                                 selectedProduct = prod
                                 if (type == MovementType.ADJUST) {
-                                    amountText = prod.quantity.toString()
+                                    amountText = if (prod.quantity > 0) prod.quantity.toString() else ""
                                 }
                                 errorMsg = null
                             },
-                            label = { Text("${prod.name} (${prod.quantity}${prod.unit})") }
+                            label = { Text("${prod.name}$countLabel") }
                         )
                     }
                 }
@@ -129,7 +130,7 @@ fun StockMovementSheet(
             selectedProduct?.let { prod ->
                 val entered = amountText.toIntOrNull()
                 val projectedAfter = when {
-                    entered == null -> prod.quantity
+                    entered == null -> if (type == MovementType.ADJUST && amountText.isBlank()) 0 else prod.quantity
                     type == MovementType.INBOUND -> prod.quantity + entered
                     else -> entered
                 }
@@ -145,20 +146,14 @@ fun StockMovementSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = "${prod.zone.shortTitle} · ${prod.binLocation}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = prod.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                         Text(
-                            text = "${prod.quantity} → $projectedAfter ${prod.unit}",
+                            text = prod.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${prod.quantity} → $projectedAfter${prod.unit}",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold
@@ -168,6 +163,7 @@ fun StockMovementSheet(
                     }
                 }
 
+                val unitHint = if (prod.unit.isNotBlank()) "（${prod.unit}）" else ""
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = {
@@ -177,8 +173,8 @@ fun StockMovementSheet(
                     label = {
                         Text(
                             when (type) {
-                                MovementType.INBOUND -> "本次入库数量 (${prod.unit})*"
-                                MovementType.ADJUST -> "当前实际在仓数量 (${prod.unit})*"
+                                MovementType.INBOUND -> "本次入库数量$unitHint*"
+                                MovementType.ADJUST -> "当前数量$unitHint（填 0 或留空表示不记录数量）"
                             }
                         )
                     },
@@ -243,7 +239,11 @@ fun StockMovementSheet(
                     }
                     Button(
                         onClick = {
-                            val amt = amountText.toIntOrNull()
+                            val amt = if (type == MovementType.ADJUST && amountText.isBlank()) {
+                                0
+                            } else {
+                                amountText.toIntOrNull()
+                            }
                             if (amt == null) {
                                 errorMsg = "请输入有效数量"
                                 return@Button

@@ -251,9 +251,10 @@ fun A4PrintSheet(
                         ) {
                             items(products, key = { it.id }) { prod ->
                                 val count = productCounts[prod.id] ?: 0
+                                val qtyDesc = if (prod.quantity > 0) "数量 ${prod.quantity}${prod.unit}" else "单品二维码"
                                 A4SelectableRow(
                                     title = prod.name,
-                                    subtitle = "${prod.zone.shortTitle}·${prod.binLocation} · ${prod.sku}",
+                                    subtitle = qtyDesc,
                                     count = count,
                                     onCountChange = { next -> productCounts[prod.id] = next }
                                 )
@@ -271,12 +272,12 @@ fun A4PrintSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "还没有混装货箱码。可先一键生成 6 个空白可复用箱码，印出来贴在箱子上，装货时用手机扫码直接填入商品！",
+                                text = "还没有货箱码。可先一键生成 6 个空白箱码（1号箱~6号箱），印出来贴在箱子上，装货时扫码填商品名即可！",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             OutlinedButton(onClick = { onCreateBlankCrates(6) }) {
-                                Text("一键生成 6 个空白可复用箱码")
+                                Text("一键生成 6 个空白箱码")
                             }
                         }
                     } else {
@@ -289,12 +290,12 @@ fun A4PrintSheet(
                             items(crates, key = { it.crate.id }) { crateItem ->
                                 val count = crateCounts[crateItem.crate.id] ?: 0
                                 val desc = if (crateItem.items.isEmpty()) {
-                                    "${crateItem.crate.code} · 空箱活码"
+                                    "空箱（扫码可加商品）"
                                 } else {
-                                    "${crateItem.crate.code} · 含 ${crateItem.items.size} 种商品"
+                                    "箱内 ${crateItem.items.size} 种商品"
                                 }
                                 A4SelectableRow(
-                                    title = crateItem.crate.title,
+                                    title = crateItem.crate.code,
                                     subtitle = desc,
                                     count = count,
                                     onCountChange = { next -> crateCounts[crateItem.crate.id] = next }

@@ -56,6 +56,25 @@ interface WarehouseDao {
     @Delete
     suspend fun deleteSupplier(supplier: SupplierEntity)
 
+    // --- Warehouses (3D Spaces with custom rows/cols/layers) ---
+    @Query("SELECT * FROM warehouses ORDER BY sortOrder ASC, id ASC")
+    fun observeAllWarehouses(): Flow<List<WarehouseEntity>>
+
+    @Query("SELECT * FROM warehouses ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllWarehousesList(): List<WarehouseEntity>
+
+    @Query("SELECT * FROM warehouses WHERE id = :id LIMIT 1")
+    suspend fun getWarehouseById(id: Long): WarehouseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertWarehouse(warehouse: WarehouseEntity): Long
+
+    @Update
+    suspend fun updateWarehouse(warehouse: WarehouseEntity)
+
+    @Delete
+    suspend fun deleteWarehouse(warehouse: WarehouseEntity)
+
     // --- Dynamic Multi-Item Crates ---
     @Transaction
     @Query("SELECT * FROM crates ORDER BY updatedAtMillis DESC")
@@ -90,6 +109,41 @@ interface WarehouseDao {
     @Query("UPDATE crates SET isVerifiedInCurrentRound = :verified, lastVerifiedAtMillis = :timestamp, updatedAtMillis = :timestamp WHERE id = :crateId")
     suspend fun setCrateVerified(crateId: Long, verified: Boolean, timestamp: Long)
 
+    @Query("SELECT * FROM crates ORDER BY id ASC")
+    suspend fun getAllCratesList(): List<CrateEntity>
+
+    @Query("SELECT * FROM crates WHERE warehouseId = :warehouseId ORDER BY id ASC")
+    suspend fun getCratesByWarehouse(warehouseId: Long): List<CrateEntity>
+
+    @Query("UPDATE crates SET posX = :posX, posY = :posY, posZ = :posZ, updatedAtMillis = :timestamp WHERE id = :crateId")
+    suspend fun updateCratePosition(crateId: Long, posX: Int, posY: Int, posZ: Int, timestamp: Long)
+
+    @Query("UPDATE crates SET warehouseId = :warehouseId, posX = :posX, posY = :posY, posZ = :posZ, updatedAtMillis = :timestamp WHERE id = :crateId")
+    suspend fun updateCrateWarehouseAndPosition(
+        crateId: Long,
+        warehouseId: Long,
+        posX: Int,
+        posY: Int,
+        posZ: Int,
+        timestamp: Long
+    )
+
+    @Transaction
+    suspend fun swapCratePositions(
+        firstId: Long,
+        firstNewX: Int,
+        firstNewY: Int,
+        firstNewZ: Int,
+        secondId: Long,
+        secondNewX: Int,
+        secondNewY: Int,
+        secondNewZ: Int,
+        timestamp: Long
+    ) {
+        updateCratePosition(firstId, firstNewX, firstNewY, firstNewZ, timestamp)
+        updateCratePosition(secondId, secondNewX, secondNewY, secondNewZ, timestamp)
+    }
+
     @Query("DELETE FROM crates WHERE isVerifiedInCurrentRound = 0")
     suspend fun deleteAllUnverifiedCrates(): Int
 
@@ -113,8 +167,8 @@ interface WarehouseDao {
         }
         deleteItemsByCrateId(crateId)
         val normalizedItems = items
-            .filter { it.itemName.isNotBlank() && it.quantity > 0 }
-            .map { it.copy(id = 0L, crateId = crateId) }
+            .filter { it.itemName.isNotBlank() }
+            .map { it.copy(id = 0L, crateId = crateId, quantity = it.quantity.coerceAtLeast(0)) }
         if (normalizedItems.isNotEmpty()) {
             insertCrateItems(normalizedItems)
         }

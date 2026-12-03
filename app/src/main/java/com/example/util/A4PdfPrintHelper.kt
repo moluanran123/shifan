@@ -44,39 +44,29 @@ data class A4PrintableLabel(
     val cacheKey: String,
     val qrPayload: String,
     val headerTitle: String,
-    val badgeText: String,
     val title: String,
     val subtitle: String,
-    val footerCode: String,
     val isDynamicCrate: Boolean = false
 ) {
     companion object {
         fun fromProduct(product: ProductEntity): A4PrintableLabel = A4PrintableLabel(
             cacheKey = "P_${product.id}",
             qrPayload = QrCodeHelper.buildCrateQrPayload(product),
-            headerTitle = product.zone.title,
-            badgeText = product.binLocation.ifBlank { "待定位" },
+            headerTitle = "商品二维码",
             title = product.name,
-            subtitle = product.spec.ifBlank { "单位：${product.unit}" },
-            footerCode = "SKU:${product.sku}  ${if (product.barcode.isNotBlank()) product.barcode.takeLast(8) else ""}".trim(),
+            subtitle = "扫码查货 / 编辑",
             isDynamicCrate = false
         )
 
         fun fromCrate(crateWithItems: CrateWithItems): A4PrintableLabel {
             val crate = crateWithItems.crate
-            val sub = if (crateWithItems.items.isEmpty()) {
-                "活码可复用 · 扫码随时录入多品"
-            } else {
-                "活码·含${crateWithItems.items.size}种货 · 扫码可改"
-            }
+            val displayTitle = if (crate.title.isNotBlank() && crate.title != crate.code) crate.title else crate.code
             return A4PrintableLabel(
                 cacheKey = "C_${crate.id}_${crate.code}",
                 qrPayload = QrCodeHelper.buildDynamicCrateQrPayload(crate.code),
-                headerTitle = "动态混装箱 · ${crate.zone.shortTitle}",
-                badgeText = crate.code,
-                title = crate.title,
-                subtitle = sub,
-                footerCode = "货位:${crate.binLocation.ifBlank { "待定" }} · 扫码改内容",
+                headerTitle = crate.code,
+                title = displayTitle,
+                subtitle = "扫码查看 / 编辑箱内商品",
                 isDynamicCrate = true
             )
         }
@@ -124,55 +114,29 @@ object A4PdfPrintHelper {
             strokeWidth = 0.8f
             pathEffect = DashPathEffect(floatArrayOf(4f, 3f), 0f)
         }
-        val productHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#0D5C54")
-            style = Paint.Style.FILL
-        }
-        val crateHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B45309")
             style = Paint.Style.FILL
         }
         val pageMetaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#4B5563")
             textSize = 9.5f
         }
-        val zonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val headerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = if (grid == A4LabelGrid.GRID_3X4) 9.2f else 8.2f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val binBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F59E0B")
-            style = Paint.Style.FILL
-        }
-        val crateBadgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FEF3C7")
-            style = Paint.Style.FILL
-        }
-        val binTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#18201E")
-            textSize = if (grid == A4LabelGrid.GRID_3X4) 9.2f else 8.2f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textSize = if (grid == A4LabelGrid.GRID_3X4) 13.5f else 11f
             textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#111827")
-            textSize = if (grid == A4LabelGrid.GRID_3X4) 11.2f else 9.5f
+            textSize = if (grid == A4LabelGrid.GRID_3X4) 12.5f else 10.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#4B5563")
-            textSize = if (grid == A4LabelGrid.GRID_3X4) 8.0f else 7.0f
-        }
-        val productMonoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0D5C54")
-            textSize = if (grid == A4LabelGrid.GRID_3X4) 7.8f else 6.8f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        val crateMonoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B45309")
-            textSize = if (grid == A4LabelGrid.GRID_3X4) 7.8f else 6.8f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            color = Color.parseColor("#6B7280")
+            textSize = if (grid == A4LabelGrid.GRID_3X4) 8.2f else 7.2f
+            textAlign = Paint.Align.CENTER
         }
 
         val qrCache = mutableMapOf<String, android.graphics.Bitmap?>()
@@ -184,7 +148,7 @@ object A4PdfPrintHelper {
             canvas.drawColor(Color.WHITE)
 
             canvas.drawText(
-                "超市仓管 · A4 货箱二维码拼版标签（沿虚线裁剪粘贴 · 支持扫码编辑）  第 ${pageIndex + 1}/$totalPages 页",
+                "超市仓管 · A4 货箱二维码标签（沿虚线裁剪）  第 ${pageIndex + 1}/$totalPages 页",
                 marginX,
                 20f,
                 pageMetaPaint
@@ -218,13 +182,10 @@ object A4PdfPrintHelper {
                     height = cellH,
                     grid = grid,
                     cutBorderPaint = cutBorderPaint,
-                    headerBarPaint = if (label.isDynamicCrate) crateHeaderPaint else productHeaderPaint,
-                    zonePaint = zonePaint,
-                    binBgPaint = if (label.isDynamicCrate) crateBadgeBgPaint else binBgPaint,
-                    binTextPaint = binTextPaint,
+                    headerBarPaint = headerPaint,
+                    headerTextPaint = headerTextPaint,
                     namePaint = namePaint,
-                    subPaint = subPaint,
-                    monoPaint = if (label.isDynamicCrate) crateMonoPaint else productMonoPaint
+                    subPaint = subPaint
                 )
             }
             pdf.finishPage(page)
@@ -250,47 +211,30 @@ object A4PdfPrintHelper {
         grid: A4LabelGrid,
         cutBorderPaint: Paint,
         headerBarPaint: Paint,
-        zonePaint: Paint,
-        binBgPaint: Paint,
-        binTextPaint: Paint,
+        headerTextPaint: Paint,
         namePaint: TextPaint,
-        subPaint: Paint,
-        monoPaint: Paint
+        subPaint: Paint
     ) {
         val rect = RectF(left, top, left + width, top + height)
         canvas.drawRoundRect(rect, 6f, 6f, cutBorderPaint)
 
-        val headerH = if (grid == A4LabelGrid.GRID_3X4) 22f else 18f
+        val headerH = if (grid == A4LabelGrid.GRID_3X4) 26f else 20f
         canvas.drawRoundRect(RectF(left, top, left + width, top + headerH), 6f, 6f, headerBarPaint)
         canvas.drawRect(left, top + headerH - 6f, left + width, top + headerH, headerBarPaint)
 
+        // Centered bold box number (e.g. "6号箱") or "商品二维码"
         canvas.drawText(
-            if (label.headerTitle.length > 9) label.headerTitle.take(9) else label.headerTitle,
-            left + 6f,
-            top + headerH * 0.70f,
-            zonePaint
-        )
-
-        val binPillW = 54f
-        val binPillRect = RectF(
-            left + width - binPillW - 5f,
-            top + 3f,
-            left + width - 5f,
-            top + headerH - 3f
-        )
-        canvas.drawRoundRect(binPillRect, 4f, 4f, binBgPaint)
-        canvas.drawText(
-            label.badgeText.take(8),
-            binPillRect.centerX(),
-            binPillRect.centerY() + 3.2f,
-            binTextPaint
+            label.headerTitle.take(10),
+            left + width / 2f,
+            top + headerH * 0.72f,
+            headerTextPaint
         )
 
         val contentTop = top + headerH + 6f
-        val padding = 7f
+        val padding = 8f
 
         if (grid == A4LabelGrid.GRID_3X4) {
-            val qrSize = (height * 0.48f).coerceAtMost(width - 28f)
+            val qrSize = (height * 0.54f).coerceAtMost(width - 24f)
             val qrLeft = left + (width - qrSize) / 2f
             if (qrBitmap != null) {
                 val dst = Rect(
@@ -302,7 +246,7 @@ object A4PdfPrintHelper {
                 canvas.drawBitmap(qrBitmap, null, dst, null)
             }
 
-            val textTop = contentTop + qrSize + 5f
+            val textTop = contentTop + qrSize + 6f
             val textWidth = (width - padding * 2).toInt().coerceAtLeast(40)
             val staticLayout = StaticLayout.Builder
                 .obtain(label.title, 0, label.title.length, namePaint, textWidth)
@@ -315,21 +259,14 @@ object A4PdfPrintHelper {
             staticLayout.draw(canvas)
             canvas.restore()
 
-            val footerY = top + height - 16f
             canvas.drawText(
-                if (label.subtitle.length > 17) label.subtitle.take(17) + "…" else label.subtitle,
-                left + padding,
-                footerY,
+                label.subtitle,
+                left + width / 2f,
+                top + height - 8f,
                 subPaint
             )
-            canvas.drawText(
-                if (label.footerCode.length > 22) label.footerCode.take(22) else label.footerCode,
-                left + padding,
-                top + height - 6f,
-                monoPaint
-            )
         } else {
-            val qrSize = (height - headerH - 12f).coerceAtMost(width * 0.44f)
+            val qrSize = (height - headerH - 12f).coerceAtMost(width * 0.46f)
             val qrTop = contentTop + ((height - headerH - 12f - qrSize) / 2f).coerceAtLeast(0f)
             if (qrBitmap != null) {
                 val dst = Rect(
@@ -350,21 +287,16 @@ object A4PdfPrintHelper {
                 .build()
 
             canvas.save()
-            canvas.translate(textLeft, contentTop + 2f)
+            canvas.translate(textLeft, contentTop + 6f)
             staticLayout.draw(canvas)
             canvas.restore()
 
+            val subLeftPaint = Paint(subPaint).apply { textAlign = Paint.Align.LEFT }
             canvas.drawText(
-                if (label.subtitle.length > 11) label.subtitle.take(11) + "…" else label.subtitle,
+                label.subtitle.take(10),
                 textLeft,
-                top + height - 18f,
-                subPaint
-            )
-            canvas.drawText(
-                if (label.footerCode.length > 14) label.footerCode.take(14) else label.footerCode,
-                textLeft,
-                top + height - 7f,
-                monoPaint
+                top + height - 9f,
+                subLeftPaint
             )
         }
     }

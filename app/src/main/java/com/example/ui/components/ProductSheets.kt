@@ -63,8 +63,7 @@ import com.example.ui.ProductPrefill
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalWmsColors
 
-private val DEFAULT_CATEGORIES = listOf("生鲜乳品", "粮油副食", "酒水饮料", "休闲零食", "日化百货", "冷冻速食")
-private val DEFAULT_UNITS = listOf("箱", "袋", "提", "瓶", "件", "包")
+private val PRODUCT_OPTIONAL_UNITS = listOf("箱", "袋", "提", "瓶", "件", "盒", "包")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -83,46 +82,22 @@ fun ProductEditorSheet(
     var name by remember(existingProduct, prefill) {
         mutableStateOf(existingProduct?.name ?: prefill?.name.orEmpty())
     }
-    var sku by remember(existingProduct, prefill) {
-        mutableStateOf(existingProduct?.sku ?: prefill?.sku.orEmpty().ifBlank { "SKU-1001" })
-    }
     var barcode by remember(existingProduct, prefill) {
         mutableStateOf(existingProduct?.barcode ?: prefill?.barcode.orEmpty())
     }
-    var spec by remember(existingProduct, prefill) {
-        mutableStateOf(existingProduct?.spec ?: prefill?.spec.orEmpty())
-    }
-    var category by remember(existingProduct, prefill) {
-        mutableStateOf(
-            existingProduct?.category
-                ?: prefill?.category?.takeIf { it in DEFAULT_CATEGORIES }
-                ?: DEFAULT_CATEGORIES.first()
-        )
-    }
-    var selectedZone by remember(existingProduct, prefill) {
-        mutableStateOf(existingProduct?.zone ?: prefill?.zone ?: WarehouseZone.ZONE_B)
-    }
-    var binLocation by remember(existingProduct, prefill) {
-        val defaultPrefix = (prefill?.zone ?: WarehouseZone.ZONE_B).shortTitle.first()
-        mutableStateOf(
-            existingProduct?.binLocation
-                ?: prefill?.binLocation.orEmpty().ifBlank { "${defaultPrefix}01-01" }
-        )
-    }
     var quantityText by remember(existingProduct) {
-        mutableStateOf((existingProduct?.quantity ?: 10).toString())
+        mutableStateOf(
+            if (existingProduct != null && existingProduct.quantity > 0) existingProduct.quantity.toString() else ""
+        )
     }
-    var unit by remember(existingProduct, prefill) {
-        mutableStateOf(existingProduct?.unit ?: prefill?.unit.orEmpty().ifBlank { "箱" })
-    }
-    var supplierName by remember(existingProduct) {
-        mutableStateOf(existingProduct?.supplierName ?: suppliers.firstOrNull()?.name.orEmpty())
+    var unit by remember(existingProduct) {
+        mutableStateOf(existingProduct?.unit.orEmpty())
     }
     var openQrAfterSave by remember(isEditing) { mutableStateOf(!isEditing) }
     var isLookingUpOnline by remember { mutableStateOf(false) }
     var lookupHint by remember(existingProduct, prefill) {
         mutableStateOf(
-            if (prefill != null && prefill.name.isNotBlank()) "已通过免费公开条码库自动填充，可按需修改" else null
+            if (prefill != null && prefill.name.isNotBlank()) "已自动查到商品名，可直接修改" else null
         )
     }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -142,107 +117,17 @@ fun ProductEditorSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (isEditing) "编辑商品档案" else "新增商品入仓建档",
+                text = if (isEditing) "编辑商品" else "添加商品",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            Text(
+                text = "只需填写商品名称即可，条码、数量和单位都可不填",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
-            // Barcode & SKU Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = barcode,
-                    onValueChange = { barcode = it },
-                    label = { Text("商品条形码") },
-                    placeholder = { Text("EAN-13 / 条码") },
-                    trailingIcon = {
-                        IconButton(onClick = onScanBarcodeRequested) {
-                            Icon(
-                                imageVector = Icons.Filled.QrCodeScanner,
-                                contentDescription = "扫描商品条形码",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .testTag("product_barcode_input")
-                )
-                OutlinedTextField(
-                    value = sku,
-                    onValueChange = { sku = it },
-                    label = { Text("SKU 编码*") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("product_sku_input")
-                )
-            }
-
-            // Online free barcode database lookup bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val trimmed = barcode.trim()
-                        if (trimmed.length >= 6 && !isLookingUpOnline) {
-                            isLookingUpOnline = true
-                            lookupHint = "正在查询免费条码库..."
-                            onLookupBarcodeOnline(trimmed) { info ->
-                                isLookingUpOnline = false
-                                if (info != null) {
-                                    name = info.name
-                                    if (info.spec.isNotBlank()) spec = info.spec
-                                    if (info.category in DEFAULT_CATEGORIES) category = info.category
-                                    selectedZone = info.suggestedZone
-                                    if (binLocation.length >= 2 && binLocation[0].isLetter()) {
-                                        binLocation = info.suggestedZone.shortTitle.first() + binLocation.drop(1)
-                                    }
-                                    lookupHint = "已从 ${info.sourceLabel} 自动填入商品名"
-                                    errorMsg = null
-                                } else {
-                                    lookupHint = "免费库暂未收录该条码，请手动输入商品名"
-                                }
-                            }
-                        }
-                    },
-                    enabled = barcode.trim().length >= 6 && !isLookingUpOnline,
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("editor_lookup_barcode_button")
-                ) {
-                    if (isLookingUpOnline) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Public,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("联网查商品名", style = MaterialTheme.typography.labelMedium)
-                }
-                if (lookupHint != null) {
-                    Text(
-                        text = lookupHint!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
+            // Primary required field: Product Name
             OutlinedTextField(
                 value = name,
                 onValueChange = {
@@ -250,151 +135,136 @@ fun ProductEditorSheet(
                     errorMsg = null
                 },
                 label = { Text("商品名称*") },
-                placeholder = { Text("例如：纯牛奶利乐砖整箱") },
+                placeholder = { Text("例如：纯牛奶整箱") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("product_name_input")
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = spec,
-                    onValueChange = { spec = it },
-                    label = { Text("规格包装") },
-                    placeholder = { Text("250ml×16盒") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.3f)
-                )
-                OutlinedTextField(
-                    value = binLocation,
-                    onValueChange = { binLocation = it.uppercase() },
-                    label = { Text("货位编号*") },
-                    placeholder = { Text("A01-02") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .testTag("product_bin_input")
-                )
-            }
-
-            // Warehouse Zone selector
-            Text("所属库区", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                WarehouseZone.entries.forEach { zone ->
-                    FilterChip(
-                        selected = selectedZone == zone,
-                        onClick = {
-                            selectedZone = zone
-                            if (binLocation.length >= 2 && binLocation[0].isLetter()) {
-                                binLocation = zone.shortTitle.first() + binLocation.drop(1)
-                            }
-                        },
-                        label = { Text(zone.title) }
-                    )
-                }
-            }
-
-            // Category selector
-            Text("商品品类", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DEFAULT_CATEGORIES.forEach { cat ->
-                    FilterChip(
-                        selected = category == cat,
-                        onClick = { category = cat },
-                        label = { Text(cat) }
-                    )
-                }
-            }
-
-            // Stock & Supplier Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = quantityText,
-                    onValueChange = { quantityText = it.filter(Char::isDigit) },
-                    label = { Text(if (isEditing) "当前库存数量*" else "入库数量*") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("product_quantity_input")
-                )
-                OutlinedTextField(
-                    value = supplierName,
-                    onValueChange = { supplierName = it },
-                    label = { Text("供应商名称") },
-                    placeholder = { Text("可选") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.2f)
-                )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                DEFAULT_UNITS.forEach { u ->
-                    FilterChip(
-                        selected = unit == u,
-                        onClick = { unit = u },
-                        label = { Text("单位：$u") }
-                    )
-                }
-            }
-
-            if (suppliers.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    suppliers.take(6).forEach { sup ->
-                        FilterChip(
-                            selected = supplierName == sup.name,
-                            onClick = { supplierName = sup.name },
-                            label = { Text(sup.name) }
+            // Optional Barcode + Online Lookup
+            OutlinedTextField(
+                value = barcode,
+                onValueChange = { barcode = it },
+                label = { Text("商品条形码（选填）") },
+                placeholder = { Text("扫一扫或输入条码自动查商品名") },
+                trailingIcon = {
+                    IconButton(onClick = onScanBarcodeRequested) {
+                        Icon(
+                            imageVector = Icons.Filled.QrCodeScanner,
+                            contentDescription = "扫描商品条形码",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                }
-            }
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("product_barcode_input")
+            )
 
-            // Auto-generate QR crate label toggle
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-            ) {
+            if (barcode.trim().length >= 6 || lookupHint != null) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    if (barcode.trim().length >= 6) {
+                        OutlinedButton(
+                            onClick = {
+                                val trimmed = barcode.trim()
+                                if (!isLookingUpOnline) {
+                                    isLookingUpOnline = true
+                                    lookupHint = "正在联网查商品名..."
+                                    onLookupBarcodeOnline(trimmed) { info ->
+                                        isLookingUpOnline = false
+                                        if (info != null) {
+                                            name = info.name
+                                            lookupHint = "已自动填入商品名"
+                                            errorMsg = null
+                                        } else {
+                                            lookupHint = "免费库未收录，请直接手填商品名"
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isLookingUpOnline,
+                            modifier = Modifier
+                                .height(38.dp)
+                                .testTag("editor_lookup_barcode_button")
+                        ) {
+                            if (isLookingUpOnline) {
+                                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(15.dp))
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("联网查商品名", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    if (lookupHint != null) {
                         Text(
-                            text = "保存后立即生成货箱二维码标签",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "贴在货箱上，后续进仓扫码即知箱内货品与在仓状态",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = lookupHint!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Switch(
-                        checked = openQrAfterSave,
-                        onCheckedChange = { openQrAfterSave = it }
-                    )
                 }
+            }
+
+            // Optional Quantity
+            OutlinedTextField(
+                value = quantityText,
+                onValueChange = { quantityText = it.filter(Char::isDigit) },
+                label = { Text("数量（选填）") },
+                placeholder = { Text("可不填") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("product_quantity_input")
+            )
+
+            // Optional Unit Chips (tap again to deselect)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "单位（选填，点一下选中，再点取消）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PRODUCT_OPTIONAL_UNITS.forEach { u ->
+                        val selected = unit == u
+                        FilterChip(
+                            selected = selected,
+                            onClick = { unit = if (selected) "" else u },
+                            label = { Text(u) }
+                        )
+                    }
+                }
+            }
+
+            // Toggle QR label after save
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "保存后查看 / 打印二维码",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Switch(
+                    checked = openQrAfterSave,
+                    onCheckedChange = { openQrAfterSave = it }
+                )
             }
 
             if (errorMsg != null) {
@@ -420,32 +290,25 @@ fun ProductEditorSheet(
                 Button(
                     onClick = {
                         val trimmedName = name.trim()
-                        val trimmedSku = sku.trim()
-                        val qty = quantityText.toIntOrNull()
                         if (trimmedName.isEmpty()) {
                             errorMsg = "请输入商品名称"
                             return@Button
                         }
-                        if (trimmedSku.isEmpty()) {
-                            errorMsg = "请输入 SKU 编码"
-                            return@Button
-                        }
-                        if (qty == null || qty < 0) {
-                            errorMsg = "请输入有效的库存数量"
-                            return@Button
-                        }
+                        val qty = quantityText.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                        val autoSku = existingProduct?.sku
+                            ?: prefill?.sku.orEmpty().ifBlank { "P-${System.currentTimeMillis() % 100000}" }
                         val entity = ProductEntity(
                             id = existingProduct?.id ?: 0L,
-                            sku = trimmedSku,
+                            sku = autoSku,
                             barcode = barcode.trim(),
                             name = trimmedName,
-                            spec = spec.trim(),
-                            category = category,
-                            zoneCode = selectedZone.name,
-                            binLocation = binLocation.trim().ifBlank { "${selectedZone.shortTitle.first()}01-01" },
+                            spec = existingProduct?.spec.orEmpty(),
+                            category = existingProduct?.category.orEmpty(),
+                            zoneCode = existingProduct?.zoneCode ?: WarehouseZone.ZONE_B.name,
+                            binLocation = "",
                             quantity = qty,
                             unit = unit,
-                            supplierName = supplierName.trim(),
+                            supplierName = "",
                             isVerifiedInCurrentRound = existingProduct?.isVerifiedInCurrentRound ?: true,
                             lastVerifiedAtMillis = existingProduct?.lastVerifiedAtMillis ?: System.currentTimeMillis()
                         )
@@ -456,7 +319,7 @@ fun ProductEditorSheet(
                         .height(48.dp)
                         .testTag("product_save_button")
                 ) {
-                    Text(if (isEditing) "保存修改" else "确认录入仓库")
+                    Text(if (isEditing) "保存修改" else "保存商品")
                 }
             }
         }
@@ -492,37 +355,29 @@ fun ProductDetailSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StatusPill(
-                            text = "${product.zone.title} · ${product.binLocation}",
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            monospace = true
-                        )
-                        StatusPill(
-                            text = if (product.isVerifiedInCurrentRound) "本次已在仓" else "未扫到",
-                            containerColor = if (product.isVerifiedInCurrentRound) wmsColors.inboundContainer else wmsColors.warningContainer,
-                            contentColor = if (product.isVerifiedInCurrentRound) wmsColors.inbound else wmsColors.warning
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(
+                        text = if (product.isVerifiedInCurrentRound) "本次已在仓" else "未扫到",
+                        containerColor = if (product.isVerifiedInCurrentRound) wmsColors.inboundContainer else wmsColors.warningContainer,
+                        contentColor = if (product.isVerifiedInCurrentRound) wmsColors.inbound else wmsColors.warning
+                    )
                     Text(
                         text = product.name,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "${product.spec.ifBlank { "标准规格" }} · ${product.category}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (product.barcode.isNotBlank()) {
+                        Text(
+                            text = "条码：${product.barcode}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Row {
                     IconButton(onClick = onEdit, modifier = Modifier.testTag("detail_edit_button")) {
@@ -541,35 +396,36 @@ fun ProductDetailSheet(
                 }
             }
 
-            // Key Metrics Panel
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+            if (product.quantity > 0) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    DetailMetric("实时库存", "${product.quantity} ${product.unit}", MaterialTheme.colorScheme.primary)
-                    DetailMetric("所在货位", product.binLocation, MaterialTheme.colorScheme.onSurface)
-                    DetailMetric(
-                        "本轮巡检",
-                        if (product.isVerifiedInCurrentRound) "已在仓" else "未扫到",
-                        if (product.isVerifiedInCurrentRound) wmsColors.inbound else wmsColors.warning
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "当前数量",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${product.quantity}${product.unit}",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
-            // Metadata Rows
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DetailInfoRow("SKU 编码", product.sku, mono = true)
-                DetailInfoRow("商品条形码", product.barcode.ifBlank { "未录入" }, mono = true)
-                DetailInfoRow("供应商", product.supplierName.ifBlank { "未指定" })
-            }
-
-            // Primary Crate QR Sticker Button
             Button(
                 onClick = onOpenQrLabel,
                 modifier = Modifier
@@ -583,10 +439,9 @@ fun ProductDetailSheet(
             ) {
                 Icon(Icons.Filled.QrCode2, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("生成 / 打印货箱二维码标签", fontWeight = FontWeight.Bold)
+                Text("查看 / 打印商品二维码", fontWeight = FontWeight.Bold)
             }
 
-            // Stock Actions: Inbound / Adjust / Mark Verified (NO Outbound)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -595,18 +450,18 @@ fun ProductDetailSheet(
                     onClick = { onStockAction(MovementType.INBOUND) },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .height(46.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = wmsColors.inbound, contentColor = Color.White)
                 ) {
                     Icon(Icons.Filled.SouthWest, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("入库")
+                    Text("加数量")
                 }
                 OutlinedButton(
                     onClick = { onStockAction(MovementType.ADJUST) },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                 ) {
                     Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -616,7 +471,7 @@ fun ProductDetailSheet(
                     onClick = onToggleVerified,
                     modifier = Modifier
                         .weight(1.1f)
-                        .height(48.dp)
+                        .height(46.dp)
                 ) {
                     Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -630,7 +485,7 @@ fun ProductDetailSheet(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("确认移出商品？") },
-            text = { Text("将从仓库台账中移除「${product.name}」（SKU: ${product.sku}）。") },
+            text = { Text("将从仓库中移除「${product.name}」。") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -647,60 +502,6 @@ fun ProductDetailSheet(
                     Text("取消")
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun DetailMetric(
-    label: String,
-    value: String,
-    color: Color
-) {
-    Column {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold
-            ),
-            color = color
-        )
-    }
-}
-
-@Composable
-private fun DetailInfoRow(
-    label: String,
-    value: String,
-    mono: Boolean = false
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = if (mono) {
-                MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Medium
-                )
-            } else {
-                MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
-            },
-            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }

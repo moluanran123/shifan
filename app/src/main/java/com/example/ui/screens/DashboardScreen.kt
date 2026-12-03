@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,25 +22,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
-import androidx.compose.material.icons.filled.AllInbox
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SouthWest
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -48,9 +57,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -60,40 +69,54 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.MovementType
-import com.example.data.WarehouseZone
+import com.example.data.CrateEntity
+import com.example.data.CrateWithItems
+import com.example.data.WarehouseEntity
 import com.example.ui.DashboardStats
-import com.example.ui.InventoryFilter
 import com.example.ui.ScanMode
-import com.example.ui.ZoneMetric
 import com.example.ui.components.EmptyWarehouseState
-import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalWmsColors
 
 @Composable
 fun DashboardScreen(
     stats: DashboardStats,
-    crateCount: Int,
+    crates: List<CrateWithItems>,
+    warehouses: List<WarehouseEntity> = emptyList(),
     onOpenScanner: (ScanMode) -> Unit,
     onStartNewVerificationRound: () -> Unit,
-    onOpenAddProduct: () -> Unit,
-    onOpenCrates: () -> Unit,
+    onOpenCreateCrate: () -> Unit,
+    onEditCrate: (CrateWithItems) -> Unit,
+    onDeleteCrate: (CrateEntity) -> Unit,
+    onOpenCrateQr: (CrateWithItems) -> Unit,
+    onLocateIn3D: (Long) -> Unit,
     onOpenA4Print: () -> Unit,
-    onOpenStockAction: (MovementType) -> Unit,
-    onJumpToInventory: (InventoryFilter, WarehouseZone?) -> Unit,
     onSeedDemoData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val wmsColors = LocalWmsColors.current
     var showNewRoundConfirm by remember { mutableStateOf(false) }
+    var pendingDeleteCrate by remember { mutableStateOf<CrateEntity?>(null) }
+    var expandedCrateIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var selectedWarehouseFilterId by remember { mutableStateOf<Long?>(null) }
+
+    val warehouseNameMap = remember(warehouses) {
+        warehouses.associate { it.id to it.name }
+    }
+    val visibleCrates = remember(crates, selectedWarehouseFilterId) {
+        if (selectedWarehouseFilterId == null) crates
+        else crates.filter { it.crate.warehouseId == selectedWarehouseFilterId }
+    }
+
+    val allExpanded = visibleCrates.isNotEmpty() && visibleCrates.all { it.crate.id in expandedCrateIds }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Atmospheric Hero Inventory & Shift QR Scanner Banner
+        // 1. Compact Hero Banner
         item(key = "hero") {
             WarehouseHeroCard(
                 stats = stats,
@@ -101,238 +124,159 @@ fun DashboardScreen(
             )
         }
 
-        // 2. Shift Handover QR Re-Scan Verification Panel
-        item(key = "shift_checkin") {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        // 2. Compact One-Row Quick Action Strip
+        item(key = "quick_strip") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
+                CompactStripButton(
+                    label = "新建货箱",
+                    icon = Icons.Filled.AddBox,
+                    onClick = onOpenCreateCrate,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "进仓交接 · 货箱二维码盘点",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "进仓把贴上的二维码重新扫一遍，扫到的自动标记在仓，未扫到的一眼查明是否已被上一班领出。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ShiftStatusCard(
-                            title = "本次已在仓",
-                            count = stats.verifiedSkuCount,
-                            unit = "款已扫到",
-                            icon = Icons.Filled.CheckCircle,
-                            accentColor = wmsColors.inbound,
-                            containerColor = wmsColors.inboundContainer,
-                            onClick = { onJumpToInventory(InventoryFilter.VERIFIED, null) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("shift_verified_card")
-                        )
-                        ShiftStatusCard(
-                            title = "未扫到 / 待核",
-                            count = stats.unverifiedSkuCount,
-                            unit = "款未扫",
-                            icon = Icons.Filled.HelpOutline,
-                            accentColor = wmsColors.warning,
-                            containerColor = if (stats.unverifiedSkuCount > 0) wmsColors.warningContainer else MaterialTheme.colorScheme.surfaceVariant,
-                            onClick = { onJumpToInventory(InventoryFilter.UNVERIFIED, null) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("shift_unverified_card")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                if (stats.totalSkuCount > 0) {
-                                    showNewRoundConfirm = true
-                                } else {
-                                    onOpenScanner(ScanMode.CHECK_IN)
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("start_new_round_button")
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("新一轮进仓重扫")
-                        }
-                        Button(
-                            onClick = { onOpenScanner(ScanMode.CHECK_IN) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("continue_scan_round_button")
-                        ) {
-                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("继续扫箱码")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Quick Warehouse Operations Grid (No Outbound!)
-        item(key = "quick_actions") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "仓内快捷作业")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    QuickActionTile(
-                        label = "扫码建档 / 入库",
-                        sublabel = "扫商品条形码",
-                        icon = Icons.Filled.QrCodeScanner,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        iconBg = MaterialTheme.colorScheme.primaryContainer,
-                        onClick = { onOpenScanner(ScanMode.REGISTER_INBOUND) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_scan_register")
-                    )
-                    QuickActionTile(
-                        label = "手动入库",
-                        sublabel = "补充现有库存",
-                        icon = Icons.Filled.SouthWest,
-                        iconTint = wmsColors.inbound,
-                        iconBg = wmsColors.inboundContainer,
-                        onClick = { onOpenStockAction(MovementType.INBOUND) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_manual_inbound")
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    QuickActionTile(
-                        label = "修改数量",
-                        sublabel = "实盘校准库存",
-                        icon = Icons.Filled.Tune,
-                        iconTint = wmsColors.stocktake,
-                        iconBg = wmsColors.stocktakeContainer,
-                        onClick = { onOpenStockAction(MovementType.ADJUST) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_adjust_count")
-                    )
-                    QuickActionTile(
-                        label = "新增商品",
-                        sublabel = "手动建档生码",
-                        icon = Icons.Filled.AddBox,
-                        iconTint = MaterialTheme.colorScheme.secondary,
-                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                        onClick = onOpenAddProduct,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_add_product")
-                    )
-                }
-                QuickActionTile(
-                    label = "一箱多品 · 动态混装货箱（$crateCount 个）",
-                    sublabel = "活码贴纸永久复用，扫码随时增删箱内多种商品",
-                    icon = Icons.Filled.AllInbox,
-                    iconTint = Color(0xFFB45309),
-                    iconBg = Color(0xFFFEF3C7),
-                    onClick = onOpenCrates,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("quick_dynamic_crates")
+                        .weight(1f)
+                        .testTag("quick_create_crate")
                 )
-                QuickActionTile(
-                    label = "普通 A4 纸批量打印货箱二维码",
-                    sublabel = "整页 12 / 18 格拼版带裁剪线，直接打印或导出 PDF",
+                CompactStripButton(
+                    label = "新一轮重扫",
+                    icon = Icons.Filled.Refresh,
+                    onClick = {
+                        if (crates.isNotEmpty() || stats.totalSkuCount > 0) {
+                            showNewRoundConfirm = true
+                        } else {
+                            onOpenScanner(ScanMode.CHECK_IN)
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("start_new_round_button")
+                )
+                CompactStripButton(
+                    label = "A4 打印",
                     icon = Icons.Filled.Print,
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    iconBg = MaterialTheme.colorScheme.primaryContainer,
                     onClick = onOpenA4Print,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .testTag("quick_a4_print")
                 )
             }
         }
 
-        // Empty State Guide if warehouse has no products yet
-        if (stats.totalSkuCount == 0) {
-            item(key = "empty_guide") {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    EmptyWarehouseState(
-                        title = stringResource(R.string.empty_inventory_title),
-                        description = stringResource(R.string.empty_inventory_desc),
-                        primaryActionLabel = stringResource(R.string.action_add_product),
-                        onPrimaryAction = onOpenAddProduct,
-                        secondaryActionLabel = stringResource(R.string.action_load_demo),
-                        onSecondaryAction = onSeedDemoData
-                    )
-                }
-            }
-        } else {
-            // 4. Warehouse Zones Distribution
-            item(key = "zones_section") {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+        // 3. Collapsible Crate List Header
+        item(key = "crate_list_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "各箱商品总览（${visibleCrates.size} 个箱）",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (visibleCrates.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            expandedCrateIds = if (allExpanded) {
+                                emptySet()
+                            } else {
+                                visibleCrates.map { it.crate.id }.toSet()
+                            }
+                        },
+                        modifier = Modifier.testTag("home_toggle_expand_all")
                     ) {
-                        SectionHeader(
-                            title = "库区在仓分布",
-                            actionLabel = "全部库存",
-                            onActionClick = { onJumpToInventory(InventoryFilter.ALL, null) }
-                        )
-                        stats.zoneMetrics.forEach { metric ->
-                            ZoneUtilizationRow(
-                                metric = metric,
-                                onClick = { onJumpToInventory(InventoryFilter.ALL, metric.zone) }
-                            )
-                        }
+                        Text(if (allExpanded) "全部收起" else "全部展开")
                     }
                 }
             }
         }
 
+        if (warehouses.size > 1 && crates.isNotEmpty()) {
+            item(key = "home_warehouse_filter") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "wh_all") {
+                        FilterChip(
+                            selected = selectedWarehouseFilterId == null,
+                            onClick = { selectedWarehouseFilterId = null },
+                            label = { Text("全部仓库 (${crates.size})") }
+                        )
+                    }
+                    items(warehouses, key = { "wh_${it.id}" }) { wh ->
+                        val cnt = crates.count { it.crate.warehouseId == wh.id }
+                        FilterChip(
+                            selected = selectedWarehouseFilterId == wh.id,
+                            onClick = {
+                                selectedWarehouseFilterId = if (selectedWarehouseFilterId == wh.id) null else wh.id
+                            },
+                            label = { Text("${wh.name} ($cnt)") }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Collapsible Crate Cards (Accordion)
+        if (visibleCrates.isEmpty()) {
+            item(key = "empty_crates") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    EmptyWarehouseState(
+                        title = if (crates.isEmpty()) "还没有货箱" else "该仓库暂无货箱",
+                        description = if (crates.isEmpty()) {
+                            "先新建一个「1号箱」并往里添加商品，主页就会按箱号折叠展示所有商品。"
+                        } else {
+                            "点「新建货箱」可往当前仓库加箱，或在 3D 仓库里把箱子移过来。"
+                        },
+                        primaryActionLabel = if (crates.isEmpty()) "新建 1号箱" else "新建货箱",
+                        onPrimaryAction = onOpenCreateCrate,
+                        secondaryActionLabel = if (crates.isEmpty()) stringResource(R.string.action_load_demo) else null,
+                        onSecondaryAction = if (crates.isEmpty()) onSeedDemoData else null
+                    )
+                }
+            }
+        } else {
+            items(visibleCrates, key = { it.crate.id }) { crateWithItems ->
+                val isExpanded = crateWithItems.crate.id in expandedCrateIds
+                ExpandableCrateCard(
+                    crateWithItems = crateWithItems,
+                    warehouseName = if (warehouses.size > 1) warehouseNameMap[crateWithItems.crate.warehouseId] else null,
+                    isExpanded = isExpanded,
+                    verifiedColor = wmsColors.inbound,
+                    verifiedBg = wmsColors.inboundContainer,
+                    unverifiedColor = wmsColors.warning,
+                    unverifiedBg = wmsColors.warningContainer,
+                    onToggleExpand = {
+                        val id = crateWithItems.crate.id
+                        expandedCrateIds = if (id in expandedCrateIds) {
+                            expandedCrateIds - id
+                        } else {
+                            expandedCrateIds + id
+                        }
+                    },
+                    onEdit = { onEditCrate(crateWithItems) },
+                    onOpenQr = { onOpenCrateQr(crateWithItems) },
+                    onLocateIn3D = { onLocateIn3D(crateWithItems.crate.id) },
+                    onDelete = { pendingDeleteCrate = crateWithItems.crate }
+                )
+            }
+        }
+
         item(key = "bottom_spacer") {
-            Spacer(modifier = Modifier.height(72.dp))
+            Spacer(modifier = Modifier.height(80.dp))
         }
     }
 
     if (showNewRoundConfirm) {
         AlertDialog(
             onDismissRequest = { showNewRoundConfirm = false },
-            title = { Text("开启新一轮进仓重扫？") },
+            title = { Text("开启新一轮重扫？") },
             text = {
-                Text("将把当前全部 ${stats.totalSkuCount} 款商品重置为「未扫到」状态，随后直接进入扫码界面。您在仓库里把货箱二维码扫一遍后，就能清楚看到哪些货还在仓内、哪些已被上一班拿走。")
+                Text("将把当前货箱和商品重置为「未扫到」状态，然后直接进入扫码界面。")
             },
             confirmButton = {
                 Button(
@@ -352,6 +296,271 @@ fun DashboardScreen(
             }
         )
     }
+
+    pendingDeleteCrate?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteCrate = null },
+            title = { Text("确认删除 ${target.code}？") },
+            text = { Text("删除后该箱码和箱内商品清单都会从本机移除，此操作不可撤销。") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteCrate = null
+                        onDeleteCrate(target)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("home_confirm_delete_crate")
+                ) {
+                    Text("确认删除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteCrate = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ExpandableCrateCard(
+    crateWithItems: CrateWithItems,
+    warehouseName: String?,
+    isExpanded: Boolean,
+    verifiedColor: Color,
+    verifiedBg: Color,
+    unverifiedColor: Color,
+    unverifiedBg: Color,
+    onToggleExpand: () -> Unit,
+    onEdit: () -> Unit,
+    onOpenQr: () -> Unit,
+    onLocateIn3D: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val crate = crateWithItems.crate
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        label = "crate_arrow_rotation"
+    )
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_crate_accordion_${crate.code}"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Always-visible collapsible header row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = crate.code,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!warehouseName.isNullOrBlank()) {
+                        StatusPill(
+                            text = warehouseName,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = if (crateWithItems.items.isEmpty()) {
+                            "空箱"
+                        } else {
+                            "${crateWithItems.items.size} 种"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusPill(
+                        text = if (crate.isVerifiedInCurrentRound) "已在仓" else "未扫到",
+                        containerColor = if (crate.isVerifiedInCurrentRound) verifiedBg else unverifiedBg,
+                        contentColor = if (crate.isVerifiedInCurrentRound) verifiedColor else unverifiedColor
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (isExpanded) "收起 ${crate.code}" else "展开 ${crate.code}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .rotate(arrowRotation)
+                    )
+                }
+            }
+
+            // Expandable products list + quick actions
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    if (crateWithItems.items.isEmpty()) {
+                        Text(
+                            text = "箱内还没有商品，点下方「编辑商品」即可往里添加。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            crateWithItems.items.forEachIndexed { idx, line ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${line.itemName}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (line.quantity > 0) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${line.quantity}${line.unit}",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onEdit,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .height(38.dp)
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("编辑商品", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onLocateIn3D,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Icon(Icons.Filled.ViewInAr, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("3D位置", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenQr,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(38.dp)
+                        ) {
+                            Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("箱码", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        }
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("home_delete_crate_${crate.code}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = "删除 ${crate.code}",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactStripButton(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
 }
 
 @Composable
@@ -363,7 +572,7 @@ private fun WarehouseHeroCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(
                 Brush.linearGradient(
                     colors = listOf(wmsColors.heroStart, wmsColors.heroEnd)
@@ -375,7 +584,7 @@ private fun WarehouseHeroCard(
             contentDescription = stringResource(R.string.cd_hero_banner),
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Crop,
-            alpha = 0.24f
+            alpha = 0.22f
         )
         Box(
             modifier = Modifier
@@ -390,281 +599,67 @@ private fun WarehouseHeroCard(
                 )
         )
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "超市总仓实时库存",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFA7F3E7)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "在仓货箱 · 点下方箭头展开商品",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFA7F3E7)
+                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = "${stats.totalUnits}",
-                            style = MaterialTheme.typography.displaySmall,
+                            text = "${stats.totalCrateCount}",
+                            style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "件",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "个箱",
+                            style = MaterialTheme.typography.labelLarge,
                             color = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.padding(bottom = 5.dp)
                         )
                     }
-                }
-
-                Button(
-                    onClick = onScanClick,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFF59E0B),
-                        contentColor = Color(0xFF18201E)
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("hero_scan_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.QrCodeScanner,
-                        contentDescription = "进仓扫码查货",
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("进仓扫码", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HeroStatChip("在库 SKU", "${stats.totalSkuCount} 款", Modifier.weight(1f))
-                HeroStatChip("已扫在仓", "${stats.verifiedSkuCount} 款", Modifier.weight(1f))
-                HeroStatChip("未扫待核", "${stats.unverifiedSkuCount} 款", Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroStatChip(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = Color.White.copy(alpha = 0.13f)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f),
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun ShiftStatusCard(
-    title: String,
-    count: Int,
-    unit: String,
-    icon: ImageVector,
-    accentColor: Color,
-    containerColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = containerColor
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = accentColor.copy(alpha = 0.16f),
-                modifier = Modifier.size(38.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "$count",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = accentColor
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = unit,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 3.dp)
+                        text = "已扫 ${stats.verifiedCrateCount} · 未扫 ${stats.unverifiedCrateCount}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = Color(0xFFD1FAE5),
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun QuickActionTile(
-    label: String,
-    sublabel: String,
-    icon: ImageVector,
-    iconTint: Color,
-    iconBg: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = iconBg,
-                modifier = Modifier.size(42.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = iconTint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Column {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = sublabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ZoneUtilizationRow(
-    metric: ZoneMetric,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = metric.zone.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "已扫 ${metric.verifiedCount}/${metric.skuCount}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                    color = if (metric.unverifiedCount > 0) LocalWmsColors.current.warning else MaterialTheme.colorScheme.primary
-                )
-            }
-            Text(
-                text = "${metric.totalUnits} 件",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold
+            Button(
+                onClick = onScanClick,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFF59E0B),
+                    contentColor = Color(0xFF18201E)
                 ),
-                color = MaterialTheme.colorScheme.primary
-            )
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .height(46.dp)
+                    .testTag("hero_scan_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.QrCodeScanner,
+                    contentDescription = "扫箱码",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("扫箱码", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
         }
-        LinearProgressIndicator(
-            progress = { metric.utilization.coerceAtLeast(if (metric.totalUnits > 0) 0.04f else 0f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(7.dp)
-                .clip(RoundedCornerShape(4.dp)),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            strokeCap = StrokeCap.Round
-        )
     }
 }

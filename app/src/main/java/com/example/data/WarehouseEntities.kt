@@ -89,6 +89,17 @@ data class SupplierEntity(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "warehouses")
+data class WarehouseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val cols: Int = 6,
+    val rows: Int = 5,
+    val maxLayers: Int = 4,
+    val sortOrder: Int = 0,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
 @Entity(
     tableName = "crates",
     indices = [Index(value = ["code"], unique = true)]
@@ -102,10 +113,17 @@ data class CrateEntity(
     val note: String = "",
     val isVerifiedInCurrentRound: Boolean = true,
     val lastVerifiedAtMillis: Long? = null,
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val posX: Int = -1,
+    val posY: Int = -1,
+    val posZ: Int = -1,
+    val warehouseId: Long = 1L
 ) {
     val zone: WarehouseZone
         get() = WarehouseZone.fromCode(zoneCode)
+
+    val hasAssigned3DPosition: Boolean
+        get() = posX >= 0 && posY >= 0 && posZ >= 0
 }
 
 @Entity(

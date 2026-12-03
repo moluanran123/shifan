@@ -24,10 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -64,12 +64,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.MovementType
 import com.example.data.ProductEntity
-import com.example.data.WarehouseZone
 import com.example.ui.InventoryFilter
 import com.example.ui.InventorySort
 import com.example.ui.ScanMode
 import com.example.ui.components.EmptyWarehouseState
-import com.example.ui.components.StatusPill
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalWmsColors
 
@@ -80,16 +78,15 @@ fun InventoryScreen(
     unverifiedCount: Int,
     searchQuery: String,
     selectedFilter: InventoryFilter,
-    selectedZone: WarehouseZone?,
     selectedSort: InventorySort,
     onSearchChange: (String) -> Unit,
     onFilterChange: (InventoryFilter) -> Unit,
-    onZoneChange: (WarehouseZone?) -> Unit,
     onSortChange: (InventorySort) -> Unit,
     onOpenScanner: (ScanMode) -> Unit,
     onOpenAddProduct: () -> Unit,
     onSeedDemoData: () -> Unit,
     onProductClick: (ProductEntity) -> Unit,
+    onEditProduct: (ProductEntity) -> Unit,
     onQuickStockAction: (MovementType, ProductEntity) -> Unit,
     onToggleVerified: (ProductEntity) -> Unit,
     onClearUnverified: () -> Unit,
@@ -101,7 +98,7 @@ fun InventoryScreen(
     val wmsColors = LocalWmsColors.current
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Search Bar with Inline Barcode/QR Scanner Button
+        // Search Bar with Inline Scanner Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -115,7 +112,7 @@ fun InventoryScreen(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("inventory_search_input"),
-                placeholder = { Text("搜品名、条形码、SKU、货位…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("搜索商品名称或条形码…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = {
                     Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.cd_search))
                 },
@@ -126,7 +123,7 @@ fun InventoryScreen(
                         }
                     } else {
                         IconButton(
-                            onClick = { onOpenScanner(ScanMode.CHECK_IN) },
+                            onClick = { onOpenScanner(ScanMode.REGISTER_INBOUND) },
                             modifier = Modifier.testTag("inventory_search_scan_button")
                         ) {
                             Icon(
@@ -187,7 +184,7 @@ fun InventoryScreen(
             }
         }
 
-        // Filter Chips Row (Shift Verification Status + Zones)
+        // Verification Status Filter Chips (No A/B/C/D/E zones!)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -198,14 +195,6 @@ fun InventoryScreen(
                     onClick = { onFilterChange(filter) },
                     label = { Text(filter.label) },
                     modifier = Modifier.testTag("filter_${filter.name.lowercase()}")
-                )
-            }
-            items(WarehouseZone.entries, key = { it.name }) { zone ->
-                FilterChip(
-                    selected = selectedZone == zone,
-                    onClick = { onZoneChange(if (selectedZone == zone) null else zone) },
-                    label = { Text(zone.shortTitle) },
-                    modifier = Modifier.testTag("zone_filter_${zone.name.lowercase()}")
                 )
             }
         }
@@ -227,7 +216,7 @@ fun InventoryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "本轮未扫到 $unverifiedCount 款，可能已被上一班拿走",
+                        text = "本轮未扫到 $unverifiedCount 款",
                         style = MaterialTheme.typography.labelMedium,
                         color = wmsColors.warning,
                         modifier = Modifier.weight(1f)
@@ -264,15 +253,14 @@ fun InventoryScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (selectedZone != null || selectedFilter != InventoryFilter.ALL || searchQuery.isNotEmpty()) {
+            if (selectedFilter != InventoryFilter.ALL || searchQuery.isNotEmpty()) {
                 TextButton(
                     onClick = {
                         onSearchChange("")
                         onFilterChange(InventoryFilter.ALL)
-                        onZoneChange(null)
                     }
                 ) {
-                    Text("重置筛选")
+                    Text("重置")
                 }
             }
         }
@@ -291,22 +279,21 @@ fun InventoryScreen(
                         )
                     } else if (selectedFilter == InventoryFilter.UNVERIFIED) {
                         EmptyWarehouseState(
-                            title = "本轮全部商品均已扫到在仓",
-                            description = "仓库账面上的每一款商品在本轮盘点中都已扫码确认，无遗漏！",
-                            primaryActionLabel = "查看全部库存",
+                            title = "本轮全部商品均已扫到",
+                            description = "列表里的商品在本轮盘点中都已确认在仓。",
+                            primaryActionLabel = "查看全部商品",
                             onPrimaryAction = { onFilterChange(InventoryFilter.ALL) }
                         )
                     } else {
                         EmptyWarehouseState(
                             title = "未找到匹配的商品",
-                            description = "请尝试修改搜索关键词、重置筛选条件，或直接扫码录入新品。",
-                            primaryActionLabel = "扫码录入新品",
-                            onPrimaryAction = { onOpenScanner(ScanMode.REGISTER_INBOUND) },
+                            description = "可修改搜索词，或直接添加新商品。",
+                            primaryActionLabel = "新增商品",
+                            onPrimaryAction = onOpenAddProduct,
                             secondaryActionLabel = "重置筛选",
                             onSecondaryAction = {
                                 onSearchChange("")
                                 onFilterChange(InventoryFilter.ALL)
-                                onZoneChange(null)
                             }
                         )
                     }
@@ -322,7 +309,7 @@ fun InventoryScreen(
                     ProductInventoryCard(
                         product = product,
                         onClick = { onProductClick(product) },
-                        onInbound = { onQuickStockAction(MovementType.INBOUND, product) },
+                        onEdit = { onEditProduct(product) },
                         onAdjust = { onQuickStockAction(MovementType.ADJUST, product) },
                         onToggleVerified = { onToggleVerified(product) },
                         onQrLabel = { onOpenQrLabel(product) }
@@ -336,7 +323,7 @@ fun InventoryScreen(
         AlertDialog(
             onDismissRequest = { showClearUnverifiedConfirm = false },
             title = { Text("确认移出未扫到的商品？") },
-            text = { Text("将从当前在仓台账中移出全部 $unverifiedCount 款「未扫到」商品（即确认已被上一班领出）。此操作不可撤销。") },
+            text = { Text("将移出全部 $unverifiedCount 款本轮「未扫到」的商品。此操作不可撤销。") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -361,7 +348,7 @@ fun InventoryScreen(
 private fun ProductInventoryCard(
     product: ProductEntity,
     onClick: () -> Unit,
-    onInbound: () -> Unit,
+    onEdit: () -> Unit,
     onAdjust: () -> Unit,
     onToggleVerified: () -> Unit,
     onQrLabel: () -> Unit
@@ -374,7 +361,7 @@ private fun ProductInventoryCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .testTag("product_card_${product.sku}"),
+            .testTag("product_card_${product.id}"),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -383,7 +370,6 @@ private fun ProductInventoryCard(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
         ) {
-            // Left Vertical Verification Status Bar
             Box(
                 modifier = Modifier
                     .width(5.dp)
@@ -397,133 +383,111 @@ private fun ProductInventoryCard(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Header: Product Name + Bin Location
+                // Header: Product Name + Optional Quantity
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = product.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "${product.spec.ifBlank { "标准规格" }} · ${product.category}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (product.barcode.isNotBlank()) {
+                            Text(
+                                text = product.barcode,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    StatusPill(
-                        text = "${product.zone.shortTitle}·${product.binLocation}",
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        monospace = true
-                    )
-                }
-
-                // Middle: SKU/Barcode + Shift Check-in Badge + Quantity
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "SKU ${product.sku}" + if (product.barcode.isNotBlank()) "  |  ${product.barcode}" else "",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onToggleVerified),
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (product.isVerifiedInCurrentRound) wmsColors.inboundContainer else wmsColors.warningContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (product.isVerifiedInCurrentRound) {
-                                    Icon(
-                                        imageVector = Icons.Filled.CheckCircle,
-                                        contentDescription = null,
-                                        tint = wmsColors.inbound,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
+                    if (product.quantity > 0) {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "${product.quantity}",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (product.unit.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = if (product.isVerifiedInCurrentRound) "本次已在仓" else "未扫到 · 点此标在仓",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (product.isVerifiedInCurrentRound) wmsColors.inbound else wmsColors.warning
+                                    text = product.unit,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 3.dp)
                                 )
                             }
                         }
                     }
+                }
 
-                    Row(verticalAlignment = Alignment.Bottom) {
+                // Shift Check-in Status Chip
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleVerified),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (product.isVerifiedInCurrentRound) wmsColors.inboundContainer else wmsColors.warningContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (product.isVerifiedInCurrentRound) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = wmsColors.inbound,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                         Text(
-                            text = "${product.quantity}",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = product.unit,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 3.dp)
+                            text = if (product.isVerifiedInCurrentRound) "本次已在仓" else "未扫到 · 点此标在仓",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (product.isVerifiedInCurrentRound) wmsColors.inbound else wmsColors.warning
                         )
                     }
                 }
 
-                // Bottom Action Strip: Inbound / Adjust Count / Crate QR Label (NO Outbound)
+                // Clean Action Strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CompactCardAction(
-                        label = "入库",
-                        icon = Icons.Filled.SouthWest,
-                        containerColor = wmsColors.inboundContainer,
-                        contentColor = wmsColors.inbound,
-                        onClick = onInbound,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("card_inbound_${product.sku}")
+                        label = "编辑",
+                        icon = Icons.Filled.Edit,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f)
                     )
                     CompactCardAction(
-                        label = "改数量",
+                        label = if (product.quantity > 0) "改数量" else "填数量",
                         icon = Icons.Filled.Tune,
                         containerColor = wmsColors.stocktakeContainer,
                         contentColor = wmsColors.stocktake,
                         onClick = onAdjust,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("card_adjust_${product.sku}")
+                        modifier = Modifier.weight(1f)
                     )
                     CompactCardAction(
-                        label = "货箱码",
+                        label = "二维码",
                         icon = Icons.Filled.QrCode2,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         onClick = onQrLabel,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("card_qr_${product.sku}")
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }

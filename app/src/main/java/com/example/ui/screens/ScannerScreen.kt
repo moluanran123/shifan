@@ -556,68 +556,62 @@ private fun ScanOutcomeCard(
             when (outcome) {
                 is ScanLookupOutcome.MatchedProduct -> {
                     val product = outcome.product
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = wmsColors.inboundContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = wmsColors.inbound,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "已确认在仓",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = wmsColors.inbound
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = wmsColors.inboundContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = wmsColors.inbound,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = product.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (product.barcode.isNotBlank()) {
                                 Text(
-                                    text = if (outcome.fromWarehouseQr) "已确认在仓（货箱二维码）" else "已确认在仓（商品条码）",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = wmsColors.inbound
+                                    text = product.barcode,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                        StatusPill(
-                            text = "${product.zone.shortTitle} · ${product.binLocation}",
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            monospace = true
-                        )
+                        if (product.quantity > 0) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${product.quantity}${product.unit}",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
 
-                    Text(
-                        text = product.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${product.spec.ifBlank { "标准件" }} · SKU ${product.sku}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${product.quantity} ${product.unit}",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    // Primary button: immediately scan next crate!
                     Button(
                         onClick = onContinueScan,
                         modifier = Modifier
@@ -627,12 +621,12 @@ private fun ScanOutcomeCard(
                     ) {
                         Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("继续扫下一个货箱", fontWeight = FontWeight.Bold)
+                        Text("继续扫码", fontWeight = FontWeight.Bold)
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = { onEditProduct(product) },
@@ -642,19 +636,8 @@ private fun ScanOutcomeCard(
                                 .testTag("scan_edit_product_button")
                         ) {
                             Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text("编辑", style = MaterialTheme.typography.labelMedium)
-                        }
-                        OutlinedButton(
-                            onClick = { onQuickStock(MovementType.INBOUND, product) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("scan_quick_inbound_button")
-                        ) {
-                            Icon(Icons.Filled.SouthWest, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("入库", style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = { onQuickStock(MovementType.ADJUST, product) },
@@ -664,18 +647,18 @@ private fun ScanOutcomeCard(
                                 .testTag("scan_quick_adjust_button")
                         ) {
                             Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("改数", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("改数量", style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = { onOpenQr(product) },
                             modifier = Modifier
-                                .weight(0.95f)
+                                .weight(1f)
                                 .height(44.dp)
                         ) {
                             Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("码", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("二维码", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -688,6 +671,11 @@ private fun ScanOutcomeCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = crate.code,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = wmsColors.inboundContainer
@@ -704,30 +692,18 @@ private fun ScanOutcomeCard(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "已确认在仓（动态混装箱）",
+                                    text = "已确认在仓",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = wmsColors.inbound
                                 )
                             }
                         }
-                        StatusPill(
-                            text = "${crate.code} · ${crate.binLocation}",
-                            containerColor = Color(0xFFFEF3C7),
-                            contentColor = Color(0xFF92400E),
-                            monospace = true
-                        )
                     }
-
-                    Text(
-                        text = crate.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
 
                     if (crateItem.items.isEmpty()) {
                         Text(
-                            text = "此箱当前为空，点击下方按钮立即录入箱内商品。",
+                            text = "此箱当前为空，点下方按钮立即添加箱内商品。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -739,7 +715,7 @@ private fun ScanOutcomeCard(
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 crateItem.items.take(5).forEach { line ->
                                     Row(
@@ -748,18 +724,20 @@ private fun ScanOutcomeCard(
                                     ) {
                                         Text(
                                             text = line.itemName,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        Text(
-                                            text = "×${line.quantity}${line.unit}",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        if (line.quantity > 0) {
+                                            Text(
+                                                text = "${line.quantity}${line.unit}",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
                                 }
                                 if (crateItem.items.size > 5) {
@@ -782,7 +760,7 @@ private fun ScanOutcomeCard(
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("编辑箱内商品（增删 / 改数量）", fontWeight = FontWeight.Bold)
+                        Text("编辑箱内商品", fontWeight = FontWeight.Bold)
                     }
 
                     Row(
@@ -814,19 +792,17 @@ private fun ScanOutcomeCard(
 
                 is ScanLookupOutcome.UnregisteredCrateCode -> {
                     StatusPill(
-                        text = "发现新动态混装箱码",
+                        text = "新箱号",
                         containerColor = Color(0xFFFEF3C7),
                         contentColor = Color(0xFF92400E)
                     )
                     Text(
                         text = outcome.crateCode,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        )
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "本机尚未绑定此箱号，点击下方按钮立即建立并往箱内添加多种商品。",
+                        text = "本机还没有这个箱号，点下方按钮立即建立并往里添加商品。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -851,7 +827,7 @@ private fun ScanOutcomeCard(
                         ) {
                             Icon(Icons.Filled.AddBox, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("立即绑定并编辑")
+                            Text("立即建立并添加")
                         }
                     }
                 }
@@ -860,9 +836,9 @@ private fun ScanOutcomeCard(
                     val info = outcome.lookupInfo
                     StatusPill(
                         text = when {
-                            outcome.isLookingUp -> "正在查询免费商品条码库…"
-                            info != null -> "已自动识别商品名 · 免费库"
-                            else -> "发现新商品条形码"
+                            outcome.isLookingUp -> "正在查询免费条码库…"
+                            info != null -> "已识别商品名称"
+                            else -> "新商品条形码"
                         },
                         containerColor = if (info != null) wmsColors.inboundContainer else MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = if (info != null) wmsColors.inbound else MaterialTheme.colorScheme.onSecondaryContainer
@@ -876,10 +852,8 @@ private fun ScanOutcomeCard(
                     )
                     if (info != null) {
                         Text(
-                            text = "条码：${outcome.barcode}" +
-                                (if (info.spec.isNotBlank()) " · 规格：${info.spec}" else "") +
-                                " · 建议库区：${info.suggestedZone.shortTitle}",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "条码：${outcome.barcode}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else if (outcome.isLookingUp) {
@@ -892,14 +866,14 @@ private fun ScanOutcomeCard(
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = "正在联网匹配商品名称与规格，您也可直接手动录入…",
+                                text = "正在联网查找商品名称…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     } else {
                         Text(
-                            text = "免费条码库暂未收录此条码，点击下方按钮自动带入条形码，手动填写一次商品名即可生成货箱二维码。",
+                            text = "条码库暂未收录，点下方按钮直接输入商品名称即可保存。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -925,7 +899,7 @@ private fun ScanOutcomeCard(
                                         name = info?.name.orEmpty(),
                                         spec = info?.spec.orEmpty(),
                                         category = info?.category.orEmpty(),
-                                        zone = info?.suggestedZone
+                                        unit = ""
                                     )
                                 )
                             },
@@ -936,7 +910,7 @@ private fun ScanOutcomeCard(
                         ) {
                             Icon(Icons.Filled.AddBox, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (info != null) "确认带入建档" else "自动录入建档")
+                            Text(if (info != null) "确认添加" else "去填商品名")
                         }
                     }
                 }
@@ -944,25 +918,22 @@ private fun ScanOutcomeCard(
                 is ScanLookupOutcome.UnregisteredCrateQr -> {
                     val qr = outcome.qr
                     StatusPill(
-                        text = "识别到货箱二维码（未在本机建档）",
+                        text = "未录入的商品二维码",
                         containerColor = wmsColors.warningContainer,
                         contentColor = wmsColors.warning
                     )
                     Text(
-                        text = qr.embeddedName.ifBlank { "未知货箱商品" },
+                        text = qr.embeddedName.ifBlank { "未知商品" },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "规格：${qr.embeddedSpec.ifBlank { "标准件" }} · 库区：${qr.embeddedZone.ifBlank { "待定" }} · 货位：${qr.embeddedBin.ifBlank { "待定" }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "SKU: ${qr.sku.ifBlank { outcome.suggestedSku }}  条码: ${qr.barcode.ifBlank { "无" }}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    if (qr.barcode.isNotBlank()) {
+                        Text(
+                            text = "条码：${qr.barcode}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -983,8 +954,7 @@ private fun ScanOutcomeCard(
                                         sku = outcome.suggestedSku,
                                         name = qr.embeddedName,
                                         spec = qr.embeddedSpec,
-                                        binLocation = qr.embeddedBin,
-                                        unit = qr.embeddedUnit.ifBlank { "箱" }
+                                        unit = qr.embeddedUnit
                                     )
                                 )
                             },
@@ -993,7 +963,7 @@ private fun ScanOutcomeCard(
                                 .height(48.dp)
                                 .testTag("scan_import_qr_crate_button")
                         ) {
-                            Text("一键录入本仓")
+                            Text("一键添加到本机")
                         }
                     }
                 }
@@ -1011,18 +981,18 @@ private fun ManualCodeInputDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("手动输入条形码 / 二维码") },
+        title = { Text("手动输入箱号或条形码") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "可输入商品 13 位条形码（如 6923644271015）、SKU、混装箱号（如 BOX-001）或粘贴二维码内容。",
+                    text = "可输入几号箱（如 6 或 6号箱），或输入商品条形码。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = codeText,
                     onValueChange = { codeText = it },
-                    label = { Text("条形码 / SKU / 二维码内容") },
+                    label = { Text("箱号（如 6号箱）或条形码") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()

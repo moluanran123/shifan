@@ -143,25 +143,27 @@ fun EmptyWarehouseState(
         )
         Spacer(modifier = Modifier.height(20.dp))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Button(
                 onClick = onPrimaryAction,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("empty_primary_button")
             ) {
-                Text(primaryActionLabel)
+                Text(primaryActionLabel, maxLines = 1, softWrap = false)
             }
             if (secondaryActionLabel != null && onSecondaryAction != null) {
                 OutlinedButton(
                     onClick = onSecondaryAction,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("empty_secondary_button")
                 ) {
-                    Text(secondaryActionLabel)
+                    Text(secondaryActionLabel, maxLines = 1, softWrap = false)
                 }
             }
         }

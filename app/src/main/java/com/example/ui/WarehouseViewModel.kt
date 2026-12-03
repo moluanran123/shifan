@@ -10,10 +10,9 @@ import com.example.data.CrateItemEntity
 import com.example.data.CrateWithItems
 import com.example.data.MovementType
 import com.example.data.ProductEntity
-import com.example.data.SupplierEntity
 import com.example.data.WarehouseDatabase
+import com.example.data.WarehouseEntity
 import com.example.data.WarehouseRepository
-import com.example.data.WarehouseZone
 import com.example.util.QrCodeHelper
 import com.example.util.ScannedCodeResult
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,45 +23,30 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class AppTab(val label: String) {
     DASHBOARD("总览"),
-    INVENTORY("库存"),
+    WAREHOUSE_3D("3D仓库"),
     CRATES("货箱"),
-    ZONES_SUPPLIERS("仓供")
+    INVENTORY("商品")
 }
 
 enum class ScanMode(val label: String, val hint: String) {
-    CHECK_IN("进仓巡检扫箱码", "逐箱扫单品码或混装箱码，自动标「已在仓」并支持随时编辑箱内货品"),
-    REGISTER_INBOUND("扫码建档 / 入库", "扫描商品条形码录入新品，或给已有商品快速入库加数")
+    CHECK_IN("扫箱码 / 盘点", "扫贴在箱上的二维码可查看并随时编辑箱内商品，同时自动标「已在仓」"),
+    REGISTER_INBOUND("扫商品条码", "扫描商品条形码自动识别名称并快速添加")
 }
 
 enum class InventoryFilter(val label: String) {
-    ALL("全部商品"),
+    ALL("全部"),
     VERIFIED("本次已在仓"),
-    UNVERIFIED("未扫到/可能已出")
+    UNVERIFIED("未扫到")
 }
 
 enum class InventorySort(val label: String) {
     UNVERIFIED_FIRST("未扫到优先"),
-    BIN_CODE("货位排序"),
-    STOCK_DESC("库存数量")
-}
-
-data class ZoneMetric(
-    val zone: WarehouseZone,
-    val skuCount: Int,
-    val totalUnits: Int,
-    val verifiedCount: Int
-) {
-    val unverifiedCount: Int
-        get() = (skuCount - verifiedCount).coerceAtLeast(0)
-
-    val utilization: Float
-        get() = (totalUnits.toFloat() / zone.capacityUnits.toFloat()).coerceIn(0f, 1f)
+    NAME_ASC("商品名称")
 }
 
 data class DashboardStats(
@@ -70,10 +54,9 @@ data class DashboardStats(
     val totalUnits: Int = 0,
     val verifiedSkuCount: Int = 0,
     val unverifiedSkuCount: Int = 0,
-    val activeZoneCount: Int = 0,
-    val zoneMetrics: List<ZoneMetric> = WarehouseZone.entries.map {
-        ZoneMetric(it, 0, 0, 0)
-    }
+    val totalCrateCount: Int = 0,
+    val verifiedCrateCount: Int = 0,
+    val unverifiedCrateCount: Int = 0
 )
 
 sealed interface ScanLookupOutcome {
@@ -111,9 +94,7 @@ data class ProductPrefill(
     val name: String = "",
     val spec: String = "",
     val category: String = "",
-    val zone: WarehouseZone? = null,
-    val binLocation: String = "",
-    val unit: String = "箱"
+    val unit: String = ""
 )
 
 class WarehouseViewModel(application: Application) : AndroidViewModel(application) {
@@ -121,13 +102,22 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         WarehouseDatabase.getInstance(application).warehouseDao()
     )
 
-    val allProducts: StateFlow<List<ProductEntity>> = repository.products.stateIn(
+    init {
+        viewModelScope.launch {
+            val firstId = repository.ensureDefaultWarehousesAndPositions()
+            if (_activeWarehouseId.value <= 0L) {
+                _activeWarehouseId.value = firstId
+            }
+        }
+    }
+
+    val allWarehouses: StateFlow<List<WarehouseEntity>> = repository.warehouses.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
-    val allSuppliers: StateFlow<List<SupplierEntity>> = repository.suppliers.stateIn(
+    val allProducts: StateFlow<List<ProductEntity>> = repository.products.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -142,6 +132,12 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     // Navigation & UI state
     private val _selectedTab = MutableStateFlow(AppTab.DASHBOARD)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
+
+    private val _activeWarehouseId = MutableStateFlow(1L)
+    val activeWarehouseId: StateFlow<Long> = _activeWarehouseId.asStateFlow()
+
+    private val _selected3DCrateId = MutableStateFlow<Long?>(null)
+    val selected3DCrateId: StateFlow<Long?> = _selected3DCrateId.asStateFlow()
 
     private val _isScannerOpen = MutableStateFlow(false)
     val isScannerOpen: StateFlow<Boolean> = _isScannerOpen.asStateFlow()
@@ -158,9 +154,6 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _inventoryFilter = MutableStateFlow(InventoryFilter.ALL)
     val inventoryFilter: StateFlow<InventoryFilter> = _inventoryFilter.asStateFlow()
-
-    private val _selectedZoneFilter = MutableStateFlow<WarehouseZone?>(null)
-    val selectedZoneFilter: StateFlow<WarehouseZone?> = _selectedZoneFilter.asStateFlow()
 
     private val _inventorySort = MutableStateFlow(InventorySort.UNVERIFIED_FIRST)
     val inventorySort: StateFlow<InventorySort> = _inventorySort.asStateFlow()
@@ -198,17 +191,11 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _a4PrintPreselectedCrate = MutableStateFlow<CrateWithItems?>(null)
     val a4PrintPreselectedCrate: StateFlow<CrateWithItems?> = _a4PrintPreselectedCrate.asStateFlow()
 
-    private val _a4PrintStartWithCrates = MutableStateFlow(false)
+    private val _a4PrintStartWithCrates = MutableStateFlow(true)
     val a4PrintStartWithCrates: StateFlow<Boolean> = _a4PrintStartWithCrates.asStateFlow()
 
     private val _stockActionRequest = MutableStateFlow<Pair<MovementType, ProductEntity?>?>(null)
     val stockActionRequest: StateFlow<Pair<MovementType, ProductEntity?>?> = _stockActionRequest.asStateFlow()
-
-    private val _editingSupplier = MutableStateFlow<SupplierEntity?>(null)
-    val editingSupplier: StateFlow<SupplierEntity?> = _editingSupplier.asStateFlow()
-
-    private val _isAddSupplierOpen = MutableStateFlow(false)
-    val isAddSupplierOpen: StateFlow<Boolean> = _isAddSupplierOpen.asStateFlow()
 
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
@@ -217,19 +204,14 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         allProducts,
         _searchQuery,
         _inventoryFilter,
-        _selectedZoneFilter,
         _inventorySort
-    ) { products, query, filter, zone, sort ->
+    ) { products, query, filter, sort ->
         val q = query.trim().lowercase()
         products.asSequence()
             .filter { p ->
                 if (q.isEmpty()) true else {
                     p.name.lowercase().contains(q) ||
-                        p.sku.lowercase().contains(q) ||
-                        p.barcode.lowercase().contains(q) ||
-                        p.binLocation.lowercase().contains(q) ||
-                        p.category.lowercase().contains(q) ||
-                        p.supplierName.lowercase().contains(q)
+                        p.barcode.lowercase().contains(q)
                 }
             }
             .filter { p ->
@@ -239,40 +221,29 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
                     InventoryFilter.UNVERIFIED -> !p.isVerifiedInCurrentRound
                 }
             }
-            .filter { p ->
-                zone == null || p.zone == zone
-            }
             .let { seq ->
                 when (sort) {
                     InventorySort.UNVERIFIED_FIRST -> seq.sortedWith(
                         compareBy<ProductEntity> { it.isVerifiedInCurrentRound }
-                            .thenBy { it.binLocation }
+                            .thenBy { it.name }
                     )
-                    InventorySort.BIN_CODE -> seq.sortedBy { it.binLocation }
-                    InventorySort.STOCK_DESC -> seq.sortedByDescending { it.quantity }
+                    InventorySort.NAME_ASC -> seq.sortedBy { it.name }
                 }
             }
             .toList()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val dashboardStats: StateFlow<DashboardStats> = allProducts.map { products ->
-        val zoneMetrics = WarehouseZone.entries.map { zone ->
-            val zoneItems = products.filter { it.zone == zone }
-            ZoneMetric(
-                zone = zone,
-                skuCount = zoneItems.size,
-                totalUnits = zoneItems.sumOf { it.quantity },
-                verifiedCount = zoneItems.count { it.isVerifiedInCurrentRound }
-            )
-        }
-        val verifiedCount = products.count { it.isVerifiedInCurrentRound }
+    val dashboardStats: StateFlow<DashboardStats> = combine(allProducts, allCrates) { products, crates ->
+        val verifiedProducts = products.count { it.isVerifiedInCurrentRound }
+        val verifiedCrates = crates.count { it.crate.isVerifiedInCurrentRound }
         DashboardStats(
             totalSkuCount = products.size,
             totalUnits = products.sumOf { it.quantity },
-            verifiedSkuCount = verifiedCount,
-            unverifiedSkuCount = (products.size - verifiedCount).coerceAtLeast(0),
-            activeZoneCount = zoneMetrics.count { it.skuCount > 0 },
-            zoneMetrics = zoneMetrics
+            verifiedSkuCount = verifiedProducts,
+            unverifiedSkuCount = (products.size - verifiedProducts).coerceAtLeast(0),
+            totalCrateCount = crates.size,
+            verifiedCrateCount = verifiedCrates,
+            unverifiedCrateCount = (crates.size - verifiedCrates).coerceAtLeast(0)
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
 
@@ -281,12 +252,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         _selectedTab.value = tab
     }
 
-    fun jumpToInventory(
-        filter: InventoryFilter = InventoryFilter.ALL,
-        zone: WarehouseZone? = null
-    ) {
+    fun jumpToInventory(filter: InventoryFilter = InventoryFilter.ALL) {
         _inventoryFilter.value = filter
-        _selectedZoneFilter.value = zone
         _selectedTab.value = AppTab.INVENTORY
     }
 
@@ -299,10 +266,6 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         _inventoryFilter.value = filter
     }
 
-    fun updateZoneFilter(zone: WarehouseZone?) {
-        _selectedZoneFilter.value = zone
-    }
-
     fun updateInventorySort(sort: InventorySort) {
         _inventorySort.value = sort
     }
@@ -311,7 +274,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     fun startNewVerificationRoundAndScan() {
         viewModelScope.launch {
             repository.resetVerificationRound()
-            emitMessage("已开启新一轮进仓盘点，请依次扫描货箱二维码")
+            emitMessage("已开启新一轮盘点，请依次扫描箱号或商品二维码")
             openScanner(ScanMode.CHECK_IN)
         }
     }
@@ -331,7 +294,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val removed = repository.deleteAllUnverifiedProducts()
             if (removed > 0) {
-                emitMessage("已移出 $removed 款本轮未扫到（已出库）的商品")
+                emitMessage("已移出 $removed 款本轮未扫到的商品")
             } else {
                 emitMessage("当前没有未扫到的商品")
             }
@@ -371,7 +334,9 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
                         val verified = repository.markCrateVerified(foundCrate.crate.id, true) ?: foundCrate
                         _scanOutcome.value = ScanLookupOutcome.MatchedCrate(verified)
                     } else {
-                        _scanOutcome.value = ScanLookupOutcome.UnregisteredCrateCode(parsed.crateCode)
+                        _scanOutcome.value = ScanLookupOutcome.UnregisteredCrateCode(
+                            normalizeBoxCode(parsed.crateCode)
+                        )
                     }
                 }
                 is ScannedCodeResult.WarehouseQr -> {
@@ -379,7 +344,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
                         ?: (if (parsed.sku.isNotBlank()) repository.findBySku(parsed.sku) else null)
                         ?: (if (parsed.barcode.isNotBlank()) repository.findByBarcode(parsed.barcode) else null)
                     if (found != null) {
-                        val verified = repository.markProductVerified(found.id, true) ?: found.copy(isVerifiedInCurrentRound = true)
+                        val verified = repository.markProductVerified(found.id, true)
+                            ?: found.copy(isVerifiedInCurrentRound = true)
                         _scanOutcome.value = ScanLookupOutcome.MatchedProduct(
                             product = verified,
                             fromWarehouseQr = true,
@@ -393,17 +359,24 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
                 is ScannedCodeResult.ProductBarcode -> {
-                    // Check if user manually typed a dynamic crate code like BOX-001
                     val matchedCrate = repository.findCrateByCode(parsed.barcode)
                     if (matchedCrate != null) {
                         val verified = repository.markCrateVerified(matchedCrate.crate.id, true) ?: matchedCrate
                         _scanOutcome.value = ScanLookupOutcome.MatchedCrate(verified)
                         return@launch
                     }
+                    // If user manually entered a box number like "6" or "6号箱", prompt to bind crate
+                    if (looksLikeBoxNumber(parsed.barcode)) {
+                        _scanOutcome.value = ScanLookupOutcome.UnregisteredCrateCode(
+                            normalizeBoxCode(parsed.barcode)
+                        )
+                        return@launch
+                    }
                     val found = repository.findByBarcode(parsed.barcode)
                         ?: repository.findBySku(parsed.barcode)
                     if (found != null) {
-                        val verified = repository.markProductVerified(found.id, true) ?: found.copy(isVerifiedInCurrentRound = true)
+                        val verified = repository.markProductVerified(found.id, true)
+                            ?: found.copy(isVerifiedInCurrentRound = true)
                         _scanOutcome.value = ScanLookupOutcome.MatchedProduct(
                             product = verified,
                             fromWarehouseQr = false,
@@ -438,9 +411,9 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val info = BarcodeLookupService.lookupBarcode(barcode).getOrNull()
             if (info != null) {
-                emitMessage("已从免费条码库识别：${info.name}")
+                emitMessage("已识别商品名：${info.name}")
             } else {
-                emitMessage("免费条码库暂未收录此条码，请手动输入商品名称")
+                emitMessage("免费条码库暂未收录，请直接输入商品名称")
             }
             onComplete(info)
         }
@@ -488,7 +461,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     fun openA4PrintSheet(
         preselectedProduct: ProductEntity? = null,
         preselectedCrate: CrateWithItems? = null,
-        startWithCrates: Boolean = preselectedCrate != null
+        startWithCrates: Boolean = preselectedProduct == null
     ) {
         _a4PrintPreselectedProduct.value = preselectedProduct
         _a4PrintPreselectedCrate.value = preselectedCrate
@@ -500,12 +473,13 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         _isA4PrintSheetOpen.value = false
         _a4PrintPreselectedProduct.value = null
         _a4PrintPreselectedCrate.value = null
-        _a4PrintStartWithCrates.value = false
+        _a4PrintStartWithCrates.value = true
     }
 
     fun openCreateCrate(prefillCode: String? = null) {
         _editingCrate.value = null
-        _addCratePrefillCode.value = prefillCode?.trim()?.uppercase()?.ifBlank { null } ?: generateNextCrateCode()
+        val cleaned = prefillCode?.trim()?.ifBlank { null }?.let { normalizeBoxCode(it) }
+        _addCratePrefillCode.value = cleaned ?: generateNextCrateCode()
     }
 
     fun openEditCrate(crateWithItems: CrateWithItems) {
@@ -534,21 +508,6 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         _stockActionRequest.value = null
     }
 
-    fun openAddSupplier() {
-        _editingSupplier.value = null
-        _isAddSupplierOpen.value = true
-    }
-
-    fun openEditSupplier(supplier: SupplierEntity) {
-        _editingSupplier.value = supplier
-        _isAddSupplierOpen.value = true
-    }
-
-    fun dismissSupplierEditor() {
-        _editingSupplier.value = null
-        _isAddSupplierOpen.value = false
-    }
-
     fun emitMessage(message: String) {
         _snackbarMessage.tryEmit(message)
     }
@@ -563,7 +522,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             val savedId = repository.saveProduct(product = product)
             dismissProductEditor()
             val saved = product.copy(id = savedId, isVerifiedInCurrentRound = true)
-            emitMessage(if (isNew) "商品「${product.name}」已录入仓库" else "商品「${product.name}」信息已更新")
+            emitMessage(if (isNew) "商品「${product.name}」已添加" else "商品「${product.name}」已更新")
             if (openQrAfterSave) {
                 _qrLabelProduct.value = saved
             }
@@ -576,7 +535,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             if (_detailProductId.value == product.id) {
                 _detailProductId.value = null
             }
-            emitMessage("已从仓库移出「${product.name}」")
+            emitMessage("已删除「${product.name}」")
         }
     }
 
@@ -593,30 +552,19 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             )
             result.onSuccess { updated ->
                 dismissStockAction()
+                val unitSuffix = updated.unit
                 val actionText = when (type) {
-                    MovementType.INBOUND -> "入库 +$amount ${updated.unit}，当前在仓 ${updated.quantity}"
-                    MovementType.ADJUST -> "数量已更新为 ${updated.quantity} ${updated.unit}"
+                    MovementType.INBOUND -> "已加 $amount$unitSuffix，当前 ${updated.quantity}$unitSuffix"
+                    MovementType.ADJUST -> if (updated.quantity > 0) {
+                        "数量已更新为 ${updated.quantity}$unitSuffix"
+                    } else {
+                        "已清除数量"
+                    }
                 }
                 emitMessage("${updated.name}：$actionText")
             }.onFailure { err ->
-                emitMessage(err.message ?: "库存更新失败")
+                emitMessage(err.message ?: "数量更新失败")
             }
-        }
-    }
-
-    fun saveSupplier(supplier: SupplierEntity) {
-        viewModelScope.launch {
-            val isNew = supplier.id == 0L
-            repository.saveSupplier(supplier)
-            dismissSupplierEditor()
-            emitMessage(if (isNew) "供应商「${supplier.name}」已建档" else "供应商信息已更新")
-        }
-    }
-
-    fun deleteSupplier(supplier: SupplierEntity) {
-        viewModelScope.launch {
-            repository.deleteSupplier(supplier)
-            emitMessage("已删除供应商「${supplier.name}」")
         }
     }
 
@@ -630,12 +578,97 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             val saved = repository.saveCrate(crate, items)
             dismissCrateEditor()
             emitMessage(
-                if (isNew) "混装货箱 ${saved.crate.code} 已创建"
-                else "货箱 ${saved.crate.code} 已更新（含 ${saved.items.size} 种商品）"
+                if (isNew) "${saved.crate.code} 已创建"
+                else "${saved.crate.code} 已保存（含 ${saved.items.size} 种商品）"
             )
             if (openQrAfterSave) {
                 _qrLabelCrate.value = saved
             }
+        }
+    }
+
+    fun selectActiveWarehouse(warehouseId: Long) {
+        if (_activeWarehouseId.value != warehouseId) {
+            _activeWarehouseId.value = warehouseId
+            _selected3DCrateId.value = null
+        }
+    }
+
+    fun saveWarehouseLayout(
+        warehouseId: Long?,
+        name: String,
+        cols: Int,
+        rows: Int,
+        maxLayers: Int
+    ) {
+        viewModelScope.launch {
+            val saved = repository.saveWarehouseLayout(
+                warehouseId = warehouseId,
+                name = name,
+                cols = cols,
+                rows = rows,
+                maxLayers = maxLayers
+            )
+            _activeWarehouseId.value = saved.id
+            emitMessage("已保存「${saved.name}」：${saved.cols}列 × ${saved.rows}排（最高${saved.maxLayers}层）")
+        }
+    }
+
+    fun deleteWarehouse(warehouseId: Long) {
+        viewModelScope.launch {
+            val result = repository.deleteWarehouse(warehouseId)
+            result.onSuccess { msg ->
+                if (_activeWarehouseId.value == warehouseId) {
+                    val fallback = allWarehouses.value.firstOrNull { it.id != warehouseId }
+                    if (fallback != null) {
+                        _activeWarehouseId.value = fallback.id
+                    }
+                    _selected3DCrateId.value = null
+                }
+                emitMessage(msg)
+            }.onFailure { err ->
+                emitMessage(err.message ?: "删除仓库失败")
+            }
+        }
+    }
+
+    fun moveCrateToWarehouse(crateId: Long, targetWarehouseId: Long) {
+        viewModelScope.launch {
+            val crateCode = allCrates.value.firstOrNull { it.crate.id == crateId }?.crate?.code ?: "该货箱"
+            val targetName = allWarehouses.value.firstOrNull { it.id == targetWarehouseId }?.name ?: "目标仓库"
+            repository.moveCrateToWarehouse(crateId, targetWarehouseId)
+            if (_selected3DCrateId.value == crateId) {
+                _selected3DCrateId.value = null
+            }
+            emitMessage("已将 $crateCode 移至「$targetName」")
+        }
+    }
+
+    fun select3DCrate(crateId: Long?) {
+        _selected3DCrateId.value = crateId
+    }
+
+    fun jumpTo3DWarehouse(crateId: Long? = null) {
+        if (crateId != null) {
+            val crate = allCrates.value.firstOrNull { it.crate.id == crateId }?.crate
+            if (crate != null) {
+                _activeWarehouseId.value = crate.warehouseId
+            }
+            _selected3DCrateId.value = crateId
+        }
+        _selectedTab.value = AppTab.WAREHOUSE_3D
+    }
+
+    fun moveCratePosition(crateId: Long, posX: Int, posY: Int, posZ: Int) {
+        viewModelScope.launch {
+            repository.updateCratePosition(crateId, posX, posY, posZ)
+        }
+    }
+
+    fun swapCratePositions(first: CrateEntity, second: CrateEntity) {
+        viewModelScope.launch {
+            repository.swapCratePositions(first, second)
+            emitMessage("已互换 ${first.code} 和 ${second.code} 的位置")
         }
     }
 
@@ -646,7 +679,10 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             if (_qrLabelCrate.value?.crate?.id == crate.id) {
                 _qrLabelCrate.value = null
             }
-            emitMessage("已删除货箱 ${crate.code}")
+            if (_selected3DCrateId.value == crate.id) {
+                _selected3DCrateId.value = null
+            }
+            emitMessage("已删除 ${crate.code}")
         }
     }
 
@@ -655,36 +691,40 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             val next = !crateWithItems.crate.isVerifiedInCurrentRound
             repository.markCrateVerified(crateWithItems.crate.id, next)
             emitMessage(
-                if (next) "货箱 ${crateWithItems.crate.code} 已标记为本次在仓"
-                else "货箱 ${crateWithItems.crate.code} 已改为未扫到"
+                if (next) "${crateWithItems.crate.code} 已标记为本次在仓"
+                else "${crateWithItems.crate.code} 已改为未扫到"
             )
         }
     }
 
     fun createBlankReusableCrates(count: Int = 6) {
         viewModelScope.launch {
-            val existingCodes = allCrates.value.map { it.crate.code.uppercase() }.toMutableSet()
+            val targetWarehouseId = _activeWarehouseId.value.takeIf { it > 0L }
+                ?: allWarehouses.value.firstOrNull()?.id
+                ?: 1L
+            val existingCodes = allCrates.value.map { it.crate.code }.toMutableSet()
             var seq = 1
             var created = 0
             while (created < count) {
-                val candidate = "BOX-${seq.toString().padStart(3, '0')}"
+                val candidate = "${seq}号箱"
                 seq++
                 if (candidate !in existingCodes && repository.findCrateByCode(candidate) == null) {
                     existingCodes.add(candidate)
                     repository.saveCrate(
                         crate = CrateEntity(
                             code = candidate,
-                            title = "${seq - 1}号可复用混装箱",
-                            zoneCode = WarehouseZone.ZONE_B.name,
-                            binLocation = "B01-${(seq - 1).toString().padStart(2, '0')}",
-                            note = "空白活码：贴箱后扫码即可录入商品"
+                            title = candidate,
+                            zoneCode = com.example.data.WarehouseZone.ZONE_B.name,
+                            binLocation = "",
+                            note = "",
+                            warehouseId = targetWarehouseId
                         ),
                         items = emptyList()
                     )
                     created++
                 }
             }
-            emitMessage("已生成 $created 个空白可复用箱码，可直接用 A4 纸打印贴箱")
+            emitMessage("已生成 $created 个空白箱码，可直接用 A4 纸打印贴箱")
         }
     }
 
@@ -692,25 +732,39 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val count = repository.seedDemoDataIfRequested()
             if (count > 0) {
-                emitMessage("已载入 $count 款示例商品及 2 个混装示例货箱")
+                emitMessage("已载入示例商品及 1号箱~6号箱（含上下叠压和前后遮挡示例）")
             } else {
-                emitMessage("示例商品已存在于仓库台账中")
+                emitMessage("示例数据已存在")
             }
         }
     }
 
     private fun generateNextSku(): String {
         val nextNum = 1001 + allProducts.value.size
-        return "SKU-$nextNum"
+        return "P$nextNum"
     }
 
     private fun generateNextCrateCode(): String {
-        val existing = allCrates.value.map { it.crate.code.uppercase() }.toSet()
-        var seq = allCrates.value.size + 1
+        val existing = allCrates.value.map { it.crate.code }.toSet()
+        var seq = 1
         while (true) {
-            val candidate = "BOX-${seq.toString().padStart(3, '0')}"
+            val candidate = "${seq}号箱"
             if (candidate !in existing) return candidate
             seq++
         }
+    }
+
+    private fun normalizeBoxCode(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.all { it.isDigit() } && trimmed.isNotEmpty() && trimmed.length <= 4) {
+            return "${trimmed.toIntOrNull() ?: trimmed}号箱"
+        }
+        return trimmed
+    }
+
+    private fun looksLikeBoxNumber(raw: String): Boolean {
+        val trimmed = raw.trim()
+        return trimmed.endsWith("号箱") ||
+            (trimmed.all { it.isDigit() } && trimmed.length in 1..4)
     }
 }
