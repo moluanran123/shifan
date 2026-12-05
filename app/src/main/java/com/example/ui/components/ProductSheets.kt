@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -50,11 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.BarcodeLookupInfo
+import com.example.data.BarcodeLookupService
 import com.example.data.MovementType
 import com.example.data.ProductEntity
 import com.example.data.SupplierEntity
@@ -76,6 +79,7 @@ fun ProductEditorSheet(
     onDismiss: () -> Unit,
     onSave: (ProductEntity, Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     val isEditing = existingProduct != null
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -164,50 +168,71 @@ fun ProductEditorSheet(
             )
 
             if (barcode.trim().length >= 6 || lookupHint != null) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (barcode.trim().length >= 6) {
-                        OutlinedButton(
-                            onClick = {
-                                val trimmed = barcode.trim()
-                                if (!isLookingUpOnline) {
-                                    isLookingUpOnline = true
-                                    lookupHint = "正在联网查商品名..."
-                                    onLookupBarcodeOnline(trimmed) { info ->
-                                        isLookingUpOnline = false
-                                        if (info != null) {
-                                            name = info.name
-                                            lookupHint = "已自动填入商品名"
-                                            errorMsg = null
-                                        } else {
-                                            lookupHint = "免费库未收录，请直接手填商品名"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val trimmed = barcode.trim()
+                                    if (!isLookingUpOnline) {
+                                        isLookingUpOnline = true
+                                        lookupHint = "正在联网查商品名..."
+                                        onLookupBarcodeOnline(trimmed) { info ->
+                                            isLookingUpOnline = false
+                                            if (info != null) {
+                                                name = info.name
+                                                lookupHint = "已从 ${info.sourceLabel} 自动填入"
+                                                errorMsg = null
+                                            } else {
+                                                lookupHint = "暂未收录，可点右侧去中国编码官网核对或手填"
+                                            }
                                         }
                                     }
+                                },
+                                enabled = !isLookingUpOnline,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .testTag("editor_lookup_barcode_button")
+                            ) {
+                                if (isLookingUpOnline) {
+                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(15.dp))
                                 }
-                            },
-                            enabled = !isLookingUpOnline,
-                            modifier = Modifier
-                                .height(38.dp)
-                                .testTag("editor_lookup_barcode_button")
-                        ) {
-                            if (isLookingUpOnline) {
-                                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("联网查商品名", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("联网查商品名", style = MaterialTheme.typography.labelMedium)
+                            OutlinedButton(
+                                onClick = {
+                                    BarcodeLookupService.openChinaGdsOfficialLookup(
+                                        context = context,
+                                        barcode = barcode.trim()
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .testTag("editor_china_gds_button")
+                            ) {
+                                Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("中国编码查", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            }
                         }
                     }
                     if (lookupHint != null) {
                         Text(
                             text = lookupHint!!,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }

@@ -411,9 +411,9 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val info = BarcodeLookupService.lookupBarcode(barcode).getOrNull()
             if (info != null) {
-                emitMessage("已识别商品名：${info.name}")
+                emitMessage("已识别（${info.sourceLabel}）：${info.name}")
             } else {
-                emitMessage("免费条码库暂未收录，请直接输入商品名称")
+                emitMessage("暂未收录该条码，可点「中国编码查」核对或手填商品名")
             }
             onComplete(info)
         }

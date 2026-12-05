@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.SouthWest
@@ -539,6 +540,7 @@ private fun ScanOutcomeCard(
     onCreateCrate: (String) -> Unit,
     onOpenCrateQr: (CrateWithItems) -> Unit
 ) {
+    val context = LocalContext.current
     val wmsColors = LocalWmsColors.current
 
     Surface(
@@ -836,8 +838,8 @@ private fun ScanOutcomeCard(
                     val info = outcome.lookupInfo
                     StatusPill(
                         text = when {
-                            outcome.isLookingUp -> "正在查询免费条码库…"
-                            info != null -> "已识别商品名称"
+                            outcome.isLookingUp -> "正在查询条码库…"
+                            info != null -> "已识别 · ${info.sourceLabel}"
                             else -> "新商品条形码"
                         },
                         containerColor = if (info != null) wmsColors.inboundContainer else MaterialTheme.colorScheme.secondaryContainer,
@@ -851,8 +853,12 @@ private fun ScanOutcomeCard(
                         )
                     )
                     if (info != null) {
+                        val extra = listOfNotNull(
+                            "条码：${outcome.barcode}",
+                            info.spec.takeIf { it.isNotBlank() }?.let { "规格：$it" }
+                        ).joinToString(" · ")
                         Text(
-                            text = "条码：${outcome.barcode}",
+                            text = extra,
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -873,10 +879,28 @@ private fun ScanOutcomeCard(
                         }
                     } else {
                         Text(
-                            text = "条码库暂未收录，点下方按钮直接输入商品名称即可保存。",
+                            text = "条码库暂未收录，可点「中国编码官网查」核对，或直接手填商品名保存。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    if (!outcome.isLookingUp) {
+                        OutlinedButton(
+                            onClick = {
+                                com.example.data.BarcodeLookupService.openChinaGdsOfficialLookup(
+                                    context = context,
+                                    barcode = outcome.barcode
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .testTag("scan_china_gds_lookup_button")
+                        ) {
+                            Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("复制条码并去「中国编码」官网查 (gds.org.cn)", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
